@@ -7,6 +7,7 @@
     "build": "ng build && node scripts/prepare-sites-build.mjs",
     "build:github": "ng build --configuration github-pages && node scripts/prepare-github-pages.mjs",
     "watch": "ng build --watch --configuration development",
+    "start:dev": "ng serve --watch",
     "test": "ng test",
     "serve:ssr:e-commerce-AgroAgrega": "node dist/e-commerce-AgroAgrega/server/server.mjs",
     "backend": "node --env-file=backend/.env backend/src/server.mjs"
