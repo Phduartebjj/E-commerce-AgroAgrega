@@ -66,3 +66,5 @@ Thumbs.db
 *.key
 *.p12
 *.pfx
+# Build incremental do TypeScript
+*.tsbuildinfo

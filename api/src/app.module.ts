@@ -9,8 +9,7 @@ import { envSchema } from './config/env.js';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      validate: (cfg) => 
-        envSchema.parse(cfg)  
+      validate: (cfg) => envSchema.parse(cfg),
     }),
     MongooseModule.forRootAsync({
       inject: [ConfigService],

@@ -8,8 +8,9 @@ export class ZodValidationPipe implements PipeTransform {
     const result = this.schema.safeParse(value);
     if (!result.success) {
       throw new BadRequestException({
+        code: 'VALIDATION_ERROR',
         message: 'Dados inválidos',
-        errors: result.error.issues.map((issue) => ({
+        details: result.error.issues.map((issue) => ({
           field: issue.path.join('.'),
           message: issue.message,
         })),

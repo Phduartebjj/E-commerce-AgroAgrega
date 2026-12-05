@@ -1,0 +1,33 @@
+name: PR size
+on:
+  pull_request:
+    branches: [dev, main]
+
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Count changed lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Fora da conta: lockfiles, documentação, arquivos gerados e dados do seed.
+          LINES=$(git diff --numstat "$BASE_SHA"..."$HEAD_SHA" -- . \
+            ':(exclude,glob)**/package-lock.json' \
+            ':(exclude,glob)**/*.md' \
+            ':(exclude,glob)**/*.tsbuildinfo' \
+            ':(exclude,glob)api/src/database/seed/data/**' \
+            | awk '$1 != "-" { total += $1 + $2 } END { print total + 0 }')
+          echo "Linhas alteradas (sem lockfile, .md e seed): $LINES"
+          if [ "$LINES" -gt 800 ]; then
+            echo "::error::Este PR altera $LINES linhas (limite 800). Divida em PRs menores, um por camada. Veja CONTRIBUTING.md."
+            exit 1
+          elif [ "$LINES" -gt 400 ]; then
+            echo "::warning::Este PR altera $LINES linhas (ideal até 400). Explique na descrição por que não deu para dividir."
+          else
+            echo "Tamanho ok."
+          fi
