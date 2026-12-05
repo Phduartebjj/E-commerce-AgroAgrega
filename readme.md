@@ -1,95 +1,109 @@
-#  AgroAgrega
+# AgroAgrega
 
-> Plataforma voltada para integrar e conectar soluções do setor agronegócio, facilitando o acesso a serviços, gestão de dados e conexão entre produtores e parceiros.
+> E-commerce de produtos agropecuários: catálogo, carrinho, cupons, checkout com Mercado Pago, pedidos e o assistente de compras **Tourino**.
 
----
+Projeto acadêmico do curso Autonomia e Renda Petrobras/SENAI.
 
-##  Sobre o Projeto
-
-O **AgroAgrega** foi concebido como um trabalho acadêmico com o objetivo de aproximar a tecnologia do agronegócio. A plataforma atua unificando informações e serviços essenciais para pequenos e médios produtores rurais, otimizando fluxos de trabalho e promovendo a eficiência no campo.
+**Site (front):** [phduartebjj.github.io/E-commerce-AgroAgrega](https://phduartebjj.github.io/E-commerce-AgroAgrega/)
 
 ---
 
-##  Funcionalidades Principais
+## Funcionalidades
 
-- **Painel de Controle:** Visualização simplificada de métricas e dados de produção.
-- **Conexão de Parceiros:** Espaço para integração entre fornecedores, compradores e produtores.
-- **Gestão Simplificada:** Cadastro de insumos, colheitas e relatórios operacionais.
+- Catálogo com busca, filtros, comparação de produtos, avaliações e perguntas
+- Carrinho, cupons, cálculo de frete por CEP e checkout (Pix, boleto e cartão)
+- Pedidos com comprovante em PDF
+- Conta do cliente: endereços, favoritos, avatar e preferências
+- Programa de membro Agro+
+- Assistente de compras Tourino
+- Painel administrativo de produtos e pedidos
 
----
-
-## Tecnologias Utilizadas
-
-- HTML5
-- CSS
-- Angular
-- TypeScript
+O backend com banco real está sendo construído em `api/`. Até cada módulo ficar pronto, a tela correspondente do front ainda usa dados locais.
 
 ---
 
-## Como Executar o Projeto
+## Tecnologias
 
-### Pré-requisitos
-Antes de começar, certifique-se de possuir as seguintes ferramentas instaladas:
-- [Git](https://git-scm.com/)
-- [Node.js](https://nodejs.org/)
-
-### Instalação
-
-1. Clone o repositório:
-   ```bash
-   git clone
-   ```
-
-2. Entre no diretório raiz do repositório:
-   ```bash
-   cd E-commerce-AgroAgrega
-   ```
-
-3. Instale as dependências:
-   ```bash
-   npm --prefix e-commerce-AgroAgrega install
-   ```
-
-4. Inicie o servidor de desenvolvimento:
-   ```bash
-   npm start
-   ```
-
-   O script da raiz encaminha o comando para o projeto Angular em
-   `e-commerce-AgroAgrega`. O servidor estará disponível em `http://localhost:4200/`.
+| Camada | Tecnologia |
+| :--- | :--- |
+| Front | Angular 21, TypeScript, CSS, Vitest |
+| API | NestJS 12, Zod, Vitest |
+| Banco | MongoDB Atlas, Mongoose |
+| Pagamento | Mercado Pago |
+| CI/CD | GitHub Actions, GitHub Pages |
 
 ---
 
-## Estrutura de Pastas
+## Estrutura
 
 ```text
-agroagrega/
-
+E-commerce-AgroAgrega/
+├── e-commerce-AgroAgrega/   # front em Angular
+├── api/                     # API em NestJS
+├── docs/                    # contratos da API e modelagem do banco
+├── AI_PROJECT_CONTEXT.md    # regras, arquitetura e frentes do time
+└── CONTRIBUTING.md          # branches, commits e PRs
 ```
 
 ---
 
-## Equipe / Integrantes
+## Como rodar
 
-| Nome | Função / Função no Projeto | GitHub |
-| :--- | :--- | :--- |
-| **Gustavo Mendonça** | Desenvolvedor / Integrante | [@integrante1](https://github.com/GustavoOMendonca) |
-| **Pedro Henrique Duarte** | Desenvolvedor / Integrante | [@integrante2](https://github.com/Phduartebjj) |
-| **Lohan** | Desenvolvedor / Integrante | [@integrante3](https://github.com/Lorran-Ribeiro) |
-| **Igor** | Desenvolvedor / Integrante | [@integrante4](https://github.com/Diaas2006) |
-| **Yuri** | Desenvolvedor / Integrante | [@integrante5](https://github.com/Yuri-dev19) |
-| **Gustavo Leite** | Desenvolvedor / Integrante | [@integrante6](https://github.com/gustavoleite3604-arch) |
-| **João Saraiva** | Desenvolvedor / Integrante | [@integrante7](https://github.com/Saraiva896) |
-| **Nathan** | Desenvolvedor / Integrante | [@integrante8](https://github.com/Zaczin17) |
+Pré-requisitos: [Git](https://git-scm.com/) e [Node.js](https://nodejs.org/) 22.
+
+### Front
+
+```bash
+cd e-commerce-AgroAgrega
+npm ci
+npm start
+```
+
+Abre em `http://localhost:4200/`.
+
+### API
+
+```bash
+cd api
+npm ci
+cp .env.example .env      # no Windows: copy .env.example .env
+```
+
+Preencha o `.env` (peça a URI do banco ao Duarte, nunca a coloque no git) e rode:
+
+```bash
+npm run start:dev
+```
+
+Teste em `http://localhost:3000/api/v1/health`.
+
+Comandos úteis na pasta `api`: `npm test`, `npm run lint`, `npm run build`, `npm run format`.
 
 ---
 
-## Link do Projeto no gitPages
+## Documentação
 
-[Git-Pages](https://phduartebjj.github.io/E-commerce-AgroAgrega/)
+- [`AI_PROJECT_CONTEXT.md`](AI_PROJECT_CONTEXT.md): regras do sistema, arquitetura e frentes do time (leia antes de codar ou de pedir código a uma IA)
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): fluxo do Git, commits, tamanho de PR e checklist
+- [`docs/API_CONTRACTS_AND_SECURITY.md`](docs/API_CONTRACTS_AND_SECURITY.md): rotas, formato de resposta, permissões e segurança
+- [`docs/DATABASE_AND_RULES.md`](docs/DATABASE_AND_RULES.md): coleções, campos e índices
 
+---
 
-## 📄 Licença
+## Equipe
 
-Este projeto foi desenvolvido para fins estritamente acadêmicos.
+| Nome | GitHub |
+| :--- | :--- |
+| Pedro Henrique Duarte (líder) | [@Phduartebjj](https://github.com/Phduartebjj) |
+| Igor | [@Diaas2006](https://github.com/Diaas2006) |
+| Gustavo Mendonça | [@GustavoOMendonca](https://github.com/GustavoOMendonca) |
+| Lorran | [@Lorran-Ribeiro](https://github.com/Lorran-Ribeiro) |
+| Gustavo Leite | [@gustavoleite3604-arch](https://github.com/gustavoleite3604-arch) |
+| Yuri | [@Yuri-dev19](https://github.com/Yuri-dev19) |
+| Nathan | [@Zaczin17](https://github.com/Zaczin17) |
+
+---
+
+## Licença
+
+Projeto desenvolvido para fins estritamente acadêmicos.
