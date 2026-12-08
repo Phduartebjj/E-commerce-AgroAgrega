@@ -1,5 +1,5 @@
 export const environment = {
   production: true,
-  // Production hosting should route /api to the backend.
-  apiUrl: '/api',
+  // Production hosting should route /api/v1 to the backend.
+  apiUrl: '/api/v1',
 };
