@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { envSchema } from './config/env.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { ProductsModule } from './modules/products/product.module.js';
+import { CouponsModule } from './modules/coupons/coupons.module.js';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { ProductsModule } from './modules/products/product.module.js';
     }),
     UsersModule,
     ProductsModule,
+    CouponsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
