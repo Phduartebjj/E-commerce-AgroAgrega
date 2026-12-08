@@ -12,7 +12,7 @@ async function bootstrap() {
   app.enableCors({
     origin: config.get('FRONTEND_URL', { infer: true }),
     credentials: true,
-  })
+  });
   app.setGlobalPrefix('api/v1');
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());
