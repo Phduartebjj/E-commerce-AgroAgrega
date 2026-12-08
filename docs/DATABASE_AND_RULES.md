@@ -51,15 +51,16 @@
 {
   name: string,
   email: string,              // único, minúsculo
-  passwordHash: string,       // bcrypt, select: false; ausente em conta só Google
-  googleId?: string,
+  passwordHash?: string,       // bcrypt, select: false; ausente em conta só Google
+  googleId?: string, // único, sparse
   role: 'USER' | 'ADMIN' | 'SELLER',   // padrão USER
-  avatar?: string,            // data URL, até 200 KB
-  preferences?: { newsletter: boolean, ... },
+  avatarPhoto?: string,            // data URL, até 200*1024 caracteres, select: false
+  avatarPreset: 'farmer' | 'waving' | 'smiling' | 'thumbs-up' | 'pointing' | 'celebrating' | 'thinking' | 'winking' | 'sunglasses' | 'joyful' | 'welcoming' | 'confident' // padrão Farmer
+  preferences?: notificationPreferences: { ordersNotification: boolean, promotionsNotification: boolean },  // padrão true
   addresses: [{               // embutido, até 5
-    label, recipientName, cep, street, number, complement?,
-    neighborhood, city, state, isDefault
-  }],
+    cep, address, number, complement?,fullName,
+    neighborhood, city, state, referencePoint?
+  }],// cep sem hífen, state com 2 caracteres UPPERCASE, cada endereço tem _id
   favorites: ObjectId[],      // ref products
   agroPlus: { active: boolean, activatedAt?: Date },
   refreshTokenHash?: string,  // select: false (T34)
