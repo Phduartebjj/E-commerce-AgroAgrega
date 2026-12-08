@@ -80,6 +80,8 @@ export class User {
     trim: true,
     unique: true,
     lowercase: true,
+    match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+    maxlength: 254,
   })
   email: string;
 
