@@ -1,7 +1,6 @@
 import { Types } from 'mongoose';
+import { STORAGE_ORIGIN_CEP } from '../../../modules/products/constants.js';
 import { FrontProduct } from '../data/products.data.js';
-
-export const STORAGE_ORIGIN_CEP = '20211060';
 
 export function toProductDocument(
   product: FrontProduct,
