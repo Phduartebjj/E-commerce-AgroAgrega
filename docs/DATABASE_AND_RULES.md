@@ -98,7 +98,6 @@ Categoria e marca mantêm os valores que o front já usa hoje, para não precisa
 {
   code: string,               // único, maiúsculo
   discountPercent: number,
-  campaignCode?: string,
   validFrom?: Date,
   validUntil?: Date,
   membersOnly: boolean,       // cupom do Agro+
