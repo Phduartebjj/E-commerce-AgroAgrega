@@ -55,7 +55,13 @@
                   "maximumError": "20kB"
                 }
               ],
-              "outputHashing": "all"
+              "outputHashing": "all",
+              "fileReplacements": [
+                {
+                  "with": "src/environments/environment.prod.ts",
+                  "replace": "src/environments/environment.ts"
+                }
+              ]
             },
             "development": {
               "optimization": false,
@@ -65,7 +71,13 @@
             "github-pages": {
               "baseHref": "/E-commerce-AgroAgrega/",
               "outputMode": "static",
-              "outputHashing": "all"
+              "outputHashing": "all",
+              "fileReplacements": [
+                {
+                  "with": "src/environments/environment.prod.ts",
+                  "replace": "src/environments/environment.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"
