@@ -35,7 +35,7 @@ describe('CartSchema', () => {
     const cart = makeCart({ items: undefined });
     expect(cart.items).toEqual([]);
   });
-  it('Quantidade falha em 0', async () => {
+  it('quantidade falha em 0', async () => {
     const err = await makeCart({
       items: [{ productId: new Types.ObjectId(), quantity: 0 }],
     })
@@ -43,7 +43,7 @@ describe('CartSchema', () => {
       .catch((e) => e);
     expect(err?.errors['items.0.quantity']).toBeDefined();
   });
-  it('Quantidade falha acima de 99', async () => {
+  it('quantidade falha acima de 99', async () => {
     const err = await makeCart({
       items: [{ productId: new Types.ObjectId(), quantity: 100 }],
     })
@@ -51,7 +51,7 @@ describe('CartSchema', () => {
       .catch((e) => e);
     expect(err?.errors['items.0.quantity']).toBeDefined();
   });
-  it('Recusa quantidade fracionada', async () => {
+  it('recusa quantidade fracionada', async () => {
     const err = await makeCart({
       items: [{ productId: new Types.ObjectId(), quantity: 1.5 }],
     })
@@ -67,7 +67,7 @@ describe('CartSchema', () => {
       .catch((e) => e);
     expect(err?.errors['items.0.productId']).toBeDefined();
   });
-  it('item não ganha _id', async () => {
+  it('item não ganha _id', () => {
     const item = makeCart().toObject().items[0];
     expect(item).not.toHaveProperty('_id');
   });

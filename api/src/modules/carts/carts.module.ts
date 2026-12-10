@@ -8,4 +8,4 @@ import { Cart, CartSchema } from './schemas/cart.schema.js';
   ],
   exports: [MongooseModule],
 })
-export class CartModule {}
+export class CartsModule {}
