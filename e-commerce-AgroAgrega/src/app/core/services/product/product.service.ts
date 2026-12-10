@@ -1,7 +1,49 @@
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { isPlatformBrowser } from '@angular/common';
 import { computed, DestroyRef, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { productsItems } from '../../data/products';
 import { ProductCategory, ProductModel, ReviewModel } from '../../../models/product';
+import { environment } from '../../../../environments/environment';
+
+export type CatalogSortOrder =
+  | 'mais_vendidos'
+  | 'melhor_avaliados'
+  | 'menor_preco'
+  | 'maior_preco';
+
+export type OfferTab = 'all' | 'popular' | 'ending';
+
+export interface ProductCatalogQuery {
+  category: ProductCategory | 'Todos';
+  search: string;
+  brands: string[];
+  maxPrice: number;
+  minRating: number;
+  offers: boolean;
+  minDiscount?: number;
+  offerTab: OfferTab;
+  sort: CatalogSortOrder;
+  page: number;
+  limit: number;
+  offset?: number;
+}
+
+export interface ProductCatalogResponse {
+  items: ProductModel[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+  facets: {
+    brands: string[];
+    maxPrice: number;
+    categoryCounts: Record<string, number>;
+  };
+  localFallback?: boolean;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -9,6 +51,7 @@ import { ProductCategory, ProductModel, ReviewModel } from '../../../models/prod
 export class ProductService {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly http = inject(HttpClient, { optional: true });
   private readonly baseProducts = signal<ProductModel[]>(productsItems);
   private readonly catalogDate = signal(new Date());
   private readonly storageKey = 'agroagrega-catalog-v1';
@@ -33,6 +76,88 @@ export class ProductService {
 
   getProducts() {
     return this.products;
+  }
+
+  get hasApiClient(): boolean {
+    return this.http !== null;
+  }
+
+  getCatalog(query: ProductCatalogQuery): Observable<ProductCatalogResponse> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return of(this.filterLocalCatalog(query));
+    }
+
+    let params = new HttpParams()
+      .set('category', query.category)
+      .set('search', query.search)
+      .set('maxPrice', String(query.maxPrice))
+      .set('minRating', String(query.minRating))
+      .set('offers', String(query.offers))
+      .set('offerTab', query.offerTab)
+      .set('sort', query.sort)
+      .set('page', String(query.page))
+      .set('limit', String(query.limit));
+
+    for (const brand of query.brands) {
+      params = params.append('brand', brand);
+    }
+
+    if (query.minDiscount !== undefined) {
+      params = params.set('minDiscount', String(query.minDiscount));
+    }
+    if (query.offset !== undefined) {
+      params = params.set('offset', String(query.offset));
+    }
+
+    return this.http
+      .get<ProductCatalogResponse>(`${environment.apiUrl}/products`, { params })
+      .pipe(
+        map((response) => ({ ...response, localFallback: false })),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) {
+            return throwError(() => error);
+          }
+
+          console.warn('A API do catálogo está indisponível; usando os produtos locais.', error);
+          return of(this.filterLocalCatalog(query));
+        }),
+      );
+  }
+
+  getProductDetails(id: string): Observable<ProductModel> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      const product = this.getProductById(id);
+      return product
+        ? of(product)
+        : throwError(
+            () =>
+              new HttpErrorResponse({
+                status: 404,
+                statusText: 'Not Found',
+                error: { error: { code: 'PRODUCT_NOT_FOUND', message: 'Produto não encontrado.' } },
+              }),
+          );
+    }
+
+    return this.http.get<ProductModel>(`${environment.apiUrl}/products/${encodeURIComponent(id)}`).pipe(
+      catchError((error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 404) {
+          return throwError(() => error);
+        }
+
+        if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) {
+          return throwError(() => error);
+        }
+
+        const product = this.getProductById(id);
+        if (product) {
+          console.warn('A API do produto está indisponível; usando o produto local.', error);
+          return of(product);
+        }
+
+        return throwError(() => error);
+      }),
+    );
   }
 
   getDailyPopularProducts(count: number) {
@@ -64,6 +189,86 @@ export class ProductService {
 
   private persistCatalog(): void {
     if (isPlatformBrowser(this.platformId)) localStorage.setItem(this.storageKey, JSON.stringify(this.baseProducts()));
+  }
+
+  private filterLocalCatalog(query: ProductCatalogQuery): ProductCatalogResponse {
+    const normalize = (value: string) =>
+      value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
+    let filtered = [...this.products()];
+
+    if (query.category !== 'Todos') {
+      filtered = filtered.filter((product) => product.category === query.category);
+    }
+    if (query.search.trim()) {
+      const search = normalize(query.search.trim());
+      filtered = filtered.filter((product) =>
+        normalize(`${product.title} ${product.category} ${product.description} ${product.brand ?? ''}`)
+          .includes(search),
+      );
+    }
+    if (query.brands.length) {
+      filtered = filtered.filter((product) => query.brands.includes(product.brand ?? 'none'));
+    }
+    filtered = filtered.filter(
+      (product) => product.price <= query.maxPrice && product.rating >= query.minRating,
+    );
+    if (query.offers || query.offerTab !== 'all') {
+      filtered = filtered.filter((product) => product.flashOffer === true);
+    }
+    if (query.offerTab === 'ending') {
+      const today = new Date();
+      const todayKey = [
+        today.getFullYear(),
+        String(today.getMonth() + 1).padStart(2, '0'),
+        String(today.getDate()).padStart(2, '0'),
+      ].join('-');
+      filtered = filtered.filter((product) => product.flashOfferDate === todayKey);
+    }
+    if (query.minDiscount !== undefined) {
+      const minimumDiscount = query.minDiscount;
+      filtered = filtered.filter(
+        (product) => (product.flashOfferDiscount ?? 0) >= minimumDiscount,
+      );
+    }
+
+    filtered.sort((first, second) => {
+      switch (query.sort) {
+        case 'melhor_avaliados':
+          return second.rating - first.rating || (second.weeklySales ?? 0) - (first.weeklySales ?? 0);
+        case 'menor_preco':
+          return first.price - second.price;
+        case 'maior_preco':
+          return second.price - first.price;
+        default:
+          return (second.weeklySales ?? 0) - (first.weeklySales ?? 0) || second.rating - first.rating;
+      }
+    });
+
+    const total = filtered.length;
+    const limit = Math.max(1, Math.min(100, Math.trunc(query.limit)));
+    const page = Math.max(1, Math.trunc(query.page));
+    const offset = query.offset ?? (page - 1) * limit;
+    const brands = [...new Set(this.products()
+      .map((product) => product.brand)
+      .filter((brand): brand is NonNullable<ProductModel['brand']> => Boolean(brand && brand !== 'none')))]
+      .sort((first, second) => first.localeCompare(second, 'pt-BR'));
+    const categoryCounts = Object.fromEntries(
+      this.getProductCategories().map((category) => [
+        category,
+        this.products().filter((product) => product.category === category).length,
+      ]),
+    );
+
+    return {
+      items: filtered.slice(offset, offset + limit),
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      facets: {
+        brands,
+        maxPrice: Math.max(...this.products().map((product) => product.price), 0),
+        categoryCounts,
+      },
+      localFallback: true,
+    };
   }
 
   getProductCategories(): ProductCategory[] {

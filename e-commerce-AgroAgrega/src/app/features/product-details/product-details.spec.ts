@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
@@ -48,6 +49,19 @@ describe('ProductDetails', () => {
         { provide: CepService, useValue: cep },
       ],
     }).compileComponents();
+    const productService = TestBed.inject(ProductService);
+    vi.spyOn(productService, 'getProductDetails').mockImplementation((id) => {
+      const product = productService.getProductById(id);
+      return product
+        ? of(product)
+        : throwError(
+            () =>
+              new HttpErrorResponse({
+                status: 404,
+                statusText: 'Not Found',
+              }),
+          );
+    });
     fixture = TestBed.createComponent(ProductDetails);
     component = fixture.componentInstance;
     fixture.detectChanges();

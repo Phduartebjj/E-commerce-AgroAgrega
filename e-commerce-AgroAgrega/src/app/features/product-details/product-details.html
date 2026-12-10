@@ -152,6 +152,14 @@
               <button type="button" class="zoom-hint" (click)="openZoom()">
                 <svg class="icon"><use href="#pd-search" /></svg>Ampliar imagem
               </button>
+              <button
+                type="button"
+                class="zoom-hint presentation-hint"
+                (click)="openModal('presentation')"
+                aria-label="Reproduzir apresentação do produto"
+              >
+                Ver apresentação
+              </button>
             </div>
           </div>
           <div class="trust-strip">
@@ -736,9 +744,16 @@
         </section>
       </div>
     }
+  } @else if (productLoading) {
+    <section class="not-found" aria-live="polite">
+      <p>Carregando produto...</p>
+    </section>
   } @else {
     <section class="not-found">
       <h1>Produto não encontrado</h1>
+      @if (productLoadError) {
+        <p role="alert">{{ productLoadError }}</p>
+      }
       <a routerLink="/products">Voltar ao catálogo</a>
     </section>
   }

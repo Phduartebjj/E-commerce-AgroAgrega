@@ -117,11 +117,9 @@ export class OrderService {
       /\.(png|jpe?g|gif|bmp|tiff?|avif)(?=([?#]|$))/i,
       '.webp',
     );
-    if (!img.startsWith('http')) {
-      img = img.replace(/^\/+/, '');
-    }
+    if (/^https?:\/\//i.test(img)) return img;
 
-    return img;
+    return `/${img.replace(/^\/+/, '')}`;
   }
 
   cancelOrder(orderId: string): void {
