@@ -139,6 +139,18 @@ test('valida parâmetros numéricos e limita o tamanho máximo de página', asyn
   assert.equal(capped.body.pagination.limit, 100);
 });
 
+test('rejeita preços mínimos e máximos negativos', async () => {
+  const negativeMinPrice = await getProducts('minPrice=-10');
+  const negativeMaxPrice = await getProducts('maxPrice=-5');
+
+  assert.equal(negativeMinPrice.response.status, 400);
+  assert.equal(negativeMinPrice.body.error.code, 'INVALID_QUERY');
+  assert.equal(negativeMinPrice.body.error.message, 'minPrice não pode ser negativo.');
+  assert.equal(negativeMaxPrice.response.status, 400);
+  assert.equal(negativeMaxPrice.body.error.code, 'INVALID_QUERY');
+  assert.equal(negativeMaxPrice.body.error.message, 'maxPrice não pode ser negativo.');
+});
+
 test('retorna detalhes completos do produto e erro padronizado para ID inexistente', async () => {
   const product = await fetch(`${baseUrl}/1dsoifjasdf-1234-5678-90ab-cdefghijklmn`);
   const productBody = await product.json();

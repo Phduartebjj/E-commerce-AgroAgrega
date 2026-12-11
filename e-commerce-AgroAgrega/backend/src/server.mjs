@@ -100,6 +100,12 @@ export function createApp(productsProvider = sourceProducts) {
     if (minRating === INVALID) return;
     const minDiscount = readNumber(query.minDiscount, 'minDiscount', response);
     if (minDiscount === INVALID) return;
+    if (minPrice !== undefined && minPrice < 0) {
+      return invalidQuery(response, 'minPrice não pode ser negativo.');
+    }
+    if (maxPrice !== undefined && maxPrice < 0) {
+      return invalidQuery(response, 'maxPrice não pode ser negativo.');
+    }
     if (minRating !== undefined && (minRating < 0 || minRating > 5)) {
       return invalidQuery(response, 'minRating deve estar entre 0 e 5.');
     }
