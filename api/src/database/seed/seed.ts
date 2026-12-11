@@ -1,13 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../../app.module.js';
-import { Coupon } from '../../modules/coupons/schemas/coupon.schema.js';
+import { Coupon } from '@modules/coupons/schemas/coupon.schema.js';
 import { Model } from 'mongoose';
 import { getModelToken } from '@nestjs/mongoose';
 import { SEED_COUPONS } from './data/coupons.data.js';
-import { User } from '../../modules/users/schemas/user.schema.js';
+import { User } from '@modules/users/schemas/user.schema.js';
 import { SEED_PRODUCTS } from './data/products.data.js';
 import { toProductDocument } from './mappers/product.mapper.js';
-import { Product } from '../../modules/products/schemas/product.schema.js';
+import { Product } from '@modules/products/schemas/product.schema.js';
 import bcrypt from 'bcryptjs';
 
 async function seed() {
