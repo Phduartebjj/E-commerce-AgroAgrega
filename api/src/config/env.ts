@@ -9,6 +9,8 @@ export const envSchema = z.object({
   MONGODB_URI: z.string().startsWith('mongodb'),
   SEED_ADMIN_EMAIL: z.string().email().optional(),
   SEED_ADMIN_PASSWORD: z.string().min(8).optional(),
+  JWT_SECRET: z.string().min(32),
+  JWT_EXPIRES_IN: z.string().default('1d'),
 });
 
 export type Env = z.infer<typeof envSchema>;
