@@ -1,10 +1,11 @@
-import * as bcrypt from 'bcryptjs';
+import bcrypt from 'bcryptjs';
 import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
-import { Model } from 'mongoose';
+import { HydratedDocument, Model } from 'mongoose';
 import { User } from '../users/schemas/user.schema.js';
 import type { LoginDto, RegisterDto } from './dto/auth.dto.js';
+import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
 
 @Injectable()
 export class AuthService {
@@ -15,35 +16,22 @@ export class AuthService {
   ) { }
 
   async register(dto: RegisterDto) {
-    const email = dto.email.toLowerCase().trim();
-
-    const existingUser = await this.userModel.findOne({ email });
+    const existingUser = await this.userModel.findOne({ email: dto.email });
 
     if (existingUser) {
       throw new ConflictException('E-mail já cadastrado.');
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const passwordHash = await bcrypt.hash(dto.password, 10);
 
     try {
       const user = await this.userModel.create({
         name: dto.name,
-        email,
+        email: dto.email,
         passwordHash,
       });
 
-      return {
-        message: 'Usuário cadastrado com sucesso.',
-        user: {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          role: user.role,
-          avatarPreset: user.avatarPreset,
-          notificationPreferences: user.notificationPreferences,
-          agroPlus: user.agroPlus,
-        },
-      };
+      return this.buildAuthResponse(user);
     } catch (error) {
       if (
         typeof error === 'object' &&
@@ -59,10 +47,8 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const email = dto.email.toLowerCase().trim();
-
     const user = await this.userModel
-      .findOne({ email })
+      .findOne({ email: dto.email })
       .select('+passwordHash')
       .exec();
 
@@ -79,22 +65,7 @@ export class AuthService {
       throw new UnauthorizedException('Credenciais inválidas.');
     }
 
-    const accessToken = await this.jwtService.signAsync({
-      sub: user.id,
-      email: user.email,
-      role: user.role,
-    });
-
-    return {
-      access_token: accessToken,
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatarPreset: user.avatarPreset,
-      },
-    };
+    return this.buildAuthResponse(user);
   }
 
   async me(userId: string) {
@@ -109,5 +80,24 @@ export class AuthService {
     }
 
     return user;
+  }
+  private async buildAuthResponse(user: HydratedDocument<User>) {
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    };
+    const accessToken = await this.jwtService.signAsync(payload);
+
+    return {
+      accessToken,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        avatarPreset: user.avatarPreset,
+      },
+    };
   }
 }
