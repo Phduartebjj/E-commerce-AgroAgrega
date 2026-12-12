@@ -8,4 +8,4 @@ import { MongooseModule } from '@nestjs/mongoose';
   ],
   exports: [MongooseModule],
 })
-export class UsersModule {}
+export class UsersModule { }
