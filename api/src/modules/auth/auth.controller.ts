@@ -10,7 +10,6 @@ import {
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '@common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
-
 @Controller('auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) { }
