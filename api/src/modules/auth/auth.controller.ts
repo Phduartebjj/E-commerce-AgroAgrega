@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { LoginUserDto, RegisterUserDto, ResetPasswordDto } from './dto/dto.user.js';
-import { JwtAuthGuard } from '../users/guards/jwt-auth.guard.js';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 
 @Controller('auth')
 export class AuthController {
