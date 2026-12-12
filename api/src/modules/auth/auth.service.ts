@@ -1,10 +1,9 @@
+import * as bcrypt from 'bcryptjs';
 import { Injectable, UnauthorizedException, ConflictException, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { Model } from 'mongoose';
-import * as bcrypt from 'bcryptjs';
-
-import { User } from './schemas/user.schema.js';
+import { User } from '../users/schemas/user.schema.js';
 import { LoginUserDto, RegisterUserDto } from './dto/dto.user.js';
 
 @Injectable()
@@ -13,7 +12,7 @@ export class AuthService {
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
     private readonly jwtService: JwtService,
-  ) {}
+  ) { }
 
   async register(dto: RegisterUserDto) {
     const email = dto.email.toLowerCase().trim();
