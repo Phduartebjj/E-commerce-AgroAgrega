@@ -7,6 +7,7 @@ import { envSchema } from './config/env.js';
 import { UsersModule } from './modules/users/users.module.js';
 import { ProductsModule } from './modules/products/product.module.js';
 import { CouponsModule } from './modules/coupons/coupons.module.js';
+import { CartsModule } from './modules/carts/carts.module.js';
 import { AuthModule } from '@modules/auth/auth.module.js';
 
 @Module({
@@ -24,6 +25,7 @@ import { AuthModule } from '@modules/auth/auth.module.js';
     UsersModule,
     ProductsModule,
     CouponsModule,
+    CartsModule,
     AuthModule
   ],
   controllers: [AppController],
