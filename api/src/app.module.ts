@@ -31,4 +31,4 @@ import { AuthModule } from '@modules/auth/auth.module.js';
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }

@@ -1,6 +1,12 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
-import { LoginUserDto, RegisterUserDto, ResetPasswordDto } from './dto/dto.user.js';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import {
+  loginSchema,
+  registerSchema,
+  type LoginDto,
+  type RegisterDto,
+} from './dto/auth.dto.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { CurrentUser } from '@common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
@@ -11,19 +17,13 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginUserDto) {
+  login(@Body(new ZodValidationPipe(loginSchema)) dto: LoginDto) {
     return this.authService.login(dto);
   }
 
   @Post('register')
-  register(@Body() dto: RegisterUserDto) {
+  register(@Body(new ZodValidationPipe(registerSchema)) dto: RegisterDto) {
     return this.authService.register(dto);
-  }
-
-  @Post('reset-password')
-  @HttpCode(HttpStatus.OK)
-  resetPassword(@Body() dto: ResetPasswordDto) {
-    return this.authService.resetPassword(dto);
   }
 
   @Get('me')
