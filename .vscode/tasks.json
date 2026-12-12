@@ -1,0 +1,29 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Verify CMD execution",
+			"type": "shell",
+			"command": "cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"cd /d C:\\Users\\SAP0000319\\Documents\\GitHub\\E-commerce-AgroAgrega\\e-commerce-AgroAgrega && node --version && npm --version"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check CMD workspace access",
+			"type": "shell",
+			"command": "cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"echo CMD_OK>C:\\Users\\SAP0000319\\Documents\\GitHub\\E-commerce-AgroAgrega\\cmd-check.txt"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}

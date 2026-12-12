@@ -47,7 +47,7 @@ Thumbs.db
 
 # Arquivo de dados local preservado após a reversão
 /.local/
-/backend
+/backend/.env
 
 # =========================
 # Segurança / variáveis de ambiente

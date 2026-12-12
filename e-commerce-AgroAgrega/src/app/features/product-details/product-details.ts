@@ -1,6 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, DestroyRef, HostListener, inject, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { Subscription, catchError, of, switchMap } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
@@ -139,6 +140,8 @@ export class ProductDetails implements OnInit {
 
   id: string | null = null;
   product: ProductModel | undefined;
+  productLoading = false;
+  productLoadError = '';
   quantity = 1;
   selectedImageIndex = 0;
   imageUnavailable = false;
@@ -165,25 +168,46 @@ export class ProductDetails implements OnInit {
   readonly relatedDeliveryLabel = getFreeDeliveryLabel();
 
   ngOnInit(): void {
-    this.route.paramMap.subscribe((params) => {
-      const nextId = params.get('id');
-      if (nextId === this.id && this.product) return;
-      this.id = nextId;
-      this.product = this.productService
-        .getProducts()()
-        .find((product) => product.id === this.id);
-      this.quantity = 1;
-      this.selectedImageIndex = 0;
-      this.imageUnavailable = false;
-      this.zoomOpen = false;
-      this.activeSection = 'description';
-      this.questionText = '';
-      this.questionFeedback = '';
-      this.followingStore = false;
-      this.modal = null;
-      this.showAllImages = false;
-      this.openQuestionIndex = null;
-      this.invalidateShipping();
+    this.route.paramMap.pipe(
+      switchMap((params) => {
+        const nextId = params.get('id');
+        if (nextId === this.id && this.product) return of(this.product);
+
+        this.id = nextId;
+        this.product = undefined;
+        this.productLoading = Boolean(nextId);
+        this.productLoadError = '';
+        this.quantity = 1;
+        this.selectedImageIndex = 0;
+        this.imageUnavailable = false;
+        this.zoomOpen = false;
+        this.activeSection = 'description';
+        this.questionText = '';
+        this.questionFeedback = '';
+        this.followingStore = false;
+        this.modal = null;
+        this.showAllImages = false;
+        this.openQuestionIndex = null;
+        this.invalidateShipping();
+
+        if (!nextId) return of(undefined);
+
+        return this.productService.getProductDetails(nextId).pipe(
+          catchError((error: unknown) => {
+            this.productLoadError =
+              error instanceof HttpErrorResponse && error.status === 404
+                ? ''
+                : error instanceof Error
+                  ? error.message
+                  : 'Não foi possível carregar o produto.';
+            return of(undefined);
+          }),
+        );
+      }),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((product) => {
+      this.product = product;
+      this.productLoading = false;
       this.loadProductExperience();
       this.changeDetector.markForCheck();
     });

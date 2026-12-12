@@ -10,9 +10,15 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { Subject, catchError, of, switchMap } from 'rxjs';
 
 import { BrandOption, ProductCategory, ProductModel } from '@models/product';
 import { ProductService } from '../../core/services/product/product.service';
+import type {
+  CatalogSortOrder,
+  ProductCatalogQuery,
+  ProductCatalogResponse,
+} from '../../core/services/product/product.service';
 import { PrecoFormatadoPipe } from '../../shared/pipes/preco-formatado-pipe';
 import { StoreAssistantState } from '../../shared/components/store-assistant/store-assistant-state';
 import { ProductCardComponent } from './product-card/product-card';
@@ -20,7 +26,6 @@ import { ProductComparisonComponent } from './product-comparison/product-compari
 import { OfferProductCardComponent } from './offer-product-card/offer-product-card';
 
 type CategoryFilter = ProductCategory | 'Todos';
-type CatalogSortOrder = 'mais_vendidos' | 'melhor_avaliados' | 'menor_preco' | 'maior_preco';
 type CatalogFilterType =
   'category' | 'search' | 'brand' | 'rating' | 'price' | 'offers' | 'discount';
 
@@ -41,6 +46,7 @@ interface CatalogHeroSlide {
 
 const PRODUCTS_PER_PAGE = 12;
 const FIRST_PAGE_GRID_PRODUCTS = 5;
+const FEATURED_PRODUCTS_COUNT = 8;
 const HERO_SLIDE_DURATION_MS = 6000;
 
 function normalizeCatalogText(value: string): string {
@@ -68,6 +74,7 @@ export class ProductsComponent {
   private readonly productService = inject(ProductService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly catalogRequests = new Subject<ProductCatalogQuery>();
   private countdownTimer?: ReturnType<typeof setInterval>;
   private heroTimer?: ReturnType<typeof setTimeout>;
   private heroPointerInside = false;
@@ -144,10 +151,14 @@ export class ProductsComponent {
   readonly products = this.productService.getProducts();
   readonly productCategories = this.productService.getProductCategories();
   readonly categoryFilters: CategoryFilter[] = ['Todos', ...this.productCategories];
+  readonly apiCatalog = signal<ProductCatalogResponse | null>(null);
+  readonly catalogError = signal('');
+  readonly catalogLoading = signal(false);
   readonly categoryProductCounts = computed(() =>
     this.productCategories.map((category) => ({
       category,
-      count: this.products().filter((product) => product.category === category).length,
+      count: this.apiCatalog()?.facets.categoryCounts[category] ??
+        this.products().filter((product) => product.category === category).length,
     })),
   );
 
@@ -200,6 +211,11 @@ export class ProductsComponent {
   readonly maxPriceFilter = signal(this.maxCatalogPrice());
 
   readonly availableBrands = computed(() => {
+    const apiBrands = this.apiCatalog()?.facets.brands;
+    if (apiBrands) return apiBrands.filter((brand): brand is Exclude<BrandOption, 'none'> =>
+      brand !== 'none',
+    );
+
     const brands = this.products()
       .map((product) => product.brand)
       .filter((brand): brand is Exclude<BrandOption, 'none'> => Boolean(brand && brand !== 'none'));
@@ -263,7 +279,13 @@ export class ProductsComponent {
     return chips;
   });
 
-  readonly featuredProducts = this.productService.getDailyPopularProducts(8);
+  private readonly dailyFeaturedProducts = this.productService.getDailyPopularProducts(8);
+  readonly featuredProducts = computed(() => {
+    const apiItems = this.apiCatalog()?.items;
+    return apiItems
+      ? apiItems.slice(0, FEATURED_PRODUCTS_COUNT)
+      : this.dailyFeaturedProducts();
+  });
   readonly visibleFilterChips = computed(() =>
     this.activeFilterChips().filter((chip) => !this.offersOnly() || chip.type !== 'offers'),
   );
@@ -276,7 +298,7 @@ export class ProductsComponent {
     () => this.featureProductsOnFirstPage() && this.currentPage() === 1,
   );
 
-  readonly filteredProducts = computed(() => {
+  private readonly locallyFilteredProducts = computed(() => {
     let filtered = [...this.products()];
     const category = this.selectedCategory();
     const search = normalizeCatalogText(this.searchTerm());
@@ -338,8 +360,12 @@ export class ProductsComponent {
     return filtered;
   });
 
+  readonly filteredProducts = computed(
+    () => this.apiCatalog()?.items ?? this.locallyFilteredProducts(),
+  );
+
   readonly resultsLabel = computed(() => {
-    const count = this.filteredProducts().length;
+    const count = this.apiCatalog()?.pagination.total ?? this.locallyFilteredProducts().length;
 
     if (this.offersOnly()) {
       return `${count} ${count === 1 ? 'oferta relâmpago ativa' : 'ofertas relâmpago ativas'}`;
@@ -356,6 +382,7 @@ export class ProductsComponent {
   readonly catalogGridProducts = computed(() => {
     const products = this.filteredProducts();
 
+    if (this.apiCatalog() && !this.showFeaturedProducts()) return products;
     if (!this.featureProductsOnFirstPage()) return products;
 
     const featuredIds = new Set(this.featuredProducts().map((product) => product.id));
@@ -363,13 +390,33 @@ export class ProductsComponent {
     return products.filter((product) => !featuredIds.has(product.id));
   });
 
-  readonly totalPages = computed(() => this.calculateTotalPages());
+  readonly totalPages = computed(
+    () => {
+      const total = this.apiCatalog()?.pagination.total;
+      if (total === undefined) return this.calculateTotalPages();
+      if (!this.featureProductsOnFirstPage()) {
+        return Math.max(1, Math.ceil(total / PRODUCTS_PER_PAGE));
+      }
+
+      const remainingProducts = Math.max(
+        0,
+        total - FEATURED_PRODUCTS_COUNT - FIRST_PAGE_GRID_PRODUCTS,
+      );
+      return 1 + Math.ceil(remainingProducts / PRODUCTS_PER_PAGE);
+    },
+  );
 
   readonly pageNumbers = computed(() =>
     Array.from({ length: this.totalPages() }, (_, index) => index + 1),
   );
 
   readonly visibleProducts = computed(() => {
+    if (this.apiCatalog()) {
+      return this.featureProductsOnFirstPage() && this.currentPage() === 1
+        ? this.catalogGridProducts().slice(0, FIRST_PAGE_GRID_PRODUCTS)
+        : this.catalogGridProducts();
+    }
+
     if (this.featureProductsOnFirstPage()) {
       if (this.currentPage() === 1) {
         return this.catalogGridProducts().slice(0, FIRST_PAGE_GRID_PRODUCTS);
@@ -394,6 +441,56 @@ export class ProductsComponent {
       this.queryParams();
       this.resetPagination();
     });
+
+    if (this.productService.hasApiClient) {
+      const requestSubscription = this.catalogRequests.pipe(
+        switchMap((query) => {
+          this.catalogLoading.set(true);
+          this.catalogError.set('');
+          return this.productService.getCatalog(query).pipe(
+            catchError((error: unknown) => {
+              this.catalogError.set(
+                error instanceof Error ? error.message : 'Não foi possível carregar o catálogo.',
+              );
+              return of(null);
+            }),
+          );
+        }),
+      ).subscribe((response) => {
+        this.apiCatalog.set(response?.localFallback ? null : response);
+        this.catalogLoading.set(false);
+        if (response) this.currentPage.set(response.pagination.page);
+      });
+      this.destroyRef.onDestroy(() => requestSubscription.unsubscribe());
+
+      effect(() => {
+        const page = this.currentPage();
+        const includeFeatured = this.featureProductsOnFirstPage();
+        const firstPageLimit = includeFeatured
+          ? FEATURED_PRODUCTS_COUNT + FIRST_PAGE_GRID_PRODUCTS
+          : PRODUCTS_PER_PAGE;
+        const offset = includeFeatured
+          ? page === 1
+            ? 0
+            : FEATURED_PRODUCTS_COUNT + FIRST_PAGE_GRID_PRODUCTS +
+              (page - 2) * PRODUCTS_PER_PAGE
+          : (page - 1) * PRODUCTS_PER_PAGE;
+        this.catalogRequests.next({
+          category: this.selectedCategory(),
+          search: this.searchTerm(),
+          brands: this.selectedBrands(),
+          maxPrice: this.maxPriceFilter(),
+          minRating: this.minRating(),
+          offers: this.offersOnly(),
+          minDiscount: this.offersOnly() && this.discountOnly() ? 20 : undefined,
+          offerTab: this.selectedOfferTab(),
+          sort: this.sortOrder(),
+          page,
+          limit: includeFeatured && page === 1 ? firstPageLimit : PRODUCTS_PER_PAGE,
+          offset,
+        });
+      });
+    }
 
     if (isPlatformBrowser(this.platformId)) {
       this.countdownTimer = setInterval(() => this.currentTime.set(new Date()), 1000);

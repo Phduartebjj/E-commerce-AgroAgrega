@@ -1,5 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { ProductService } from '@core/services/product/product.service';
+import type {
+  ProductCatalogQuery,
+  ProductCatalogResponse,
+} from '@core/services/product/product.service';
 
 import { formatFlashOfferCountdown, ProductsComponent } from './products';
 
@@ -7,16 +15,47 @@ import { formatFlashOfferCountdown, ProductsComponent } from './products';
 describe('ProductsComponent', () => {
   let component: ProductsComponent;
   let fixture: ComponentFixture<ProductsComponent>;
+  let httpTesting: HttpTestingController;
+  let useApiCatalog: boolean;
 
   beforeEach(async () => {
+    useApiCatalog = false;
     await TestBed.configureTestingModule({
       imports: [ProductsComponent],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
+    const productService = TestBed.inject(ProductService);
+    vi.spyOn(productService, 'getCatalog').mockImplementation((query: ProductCatalogQuery) => {
+      const allProducts = [...productService.getProducts()()].sort(
+        (first, second) =>
+          (second.weeklySales ?? 0) - (first.weeklySales ?? 0) ||
+          second.rating - first.rating,
+      );
+      const offset = query.offset ?? (query.page - 1) * query.limit;
+      const items = allProducts.slice(offset, offset + query.limit);
+      const response: ProductCatalogResponse = {
+        items,
+        pagination: {
+          page: query.page,
+          limit: query.limit,
+          total: allProducts.length,
+          totalPages: Math.max(1, Math.ceil(allProducts.length / query.limit)),
+        },
+        facets: { brands: [], maxPrice: 5000, categoryCounts: {} },
+        localFallback: !useApiCatalog,
+      };
+      return of(response);
+    });
+    httpTesting = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(ProductsComponent);
     component = fixture.componentInstance;
     await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    httpTesting.verify();
+    vi.restoreAllMocks();
   });
 
   it('deve ser criado', () => {
@@ -55,6 +94,32 @@ describe('ProductsComponent', () => {
       component.goToPage(invalidPage);
       expect(component.currentPage()).toBe(5);
     }
+  });
+
+  it('deve exibir páginas da API sem sobrepor os destaques e o grid', async () => {
+    useApiCatalog = true;
+
+    component.goToPage(2);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.visibleProducts()).toHaveLength(12);
+
+    component.goToPage(1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.featuredProducts()).toHaveLength(8);
+    expect(component.visibleProducts()).toHaveLength(5);
+    expect(
+      new Set([
+        ...component.featuredProducts().map((product) => product.id),
+        ...component.visibleProducts().map((product) => product.id),
+      ]).size,
+    ).toBe(13);
+
+    component.goToPage(5);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(component.visibleProducts()).toHaveLength(3);
   });
 
   it('deve reiniciar para a primeira página quando a ordenação mudar', () => {
