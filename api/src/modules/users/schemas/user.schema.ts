@@ -39,6 +39,8 @@ export class Preferences {
 
 @Schema({ _id: true })
 export class Address {
+  _id: Types.ObjectId;
+
   @Prop({ type: String, required: true, trim: true })
   fullName: string;
   @Prop({ type: String, required: true, trim: true, match: /^\d{8}$/ })
