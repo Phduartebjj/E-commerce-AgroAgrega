@@ -10,3 +10,10 @@ export interface UserTokenModel {
   name: string;
   email: string;
 }
+
+export type UserRoleModel = 'USER' | 'ADMIN' | 'SELLER';
+
+export interface ApiUserModel extends UserTokenModel {
+  role: UserRoleModel;
+  avatarPreset: string;
+}
