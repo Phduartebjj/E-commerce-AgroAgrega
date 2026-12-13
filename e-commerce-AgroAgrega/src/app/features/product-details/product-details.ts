@@ -443,7 +443,6 @@ export class ProductDetails implements OnInit {
 
   get stockQuantity(): number {
     if (this.product?.stock !== undefined) return this.product.stock;
-
     const seed = [...(this.product?.id ?? '')].reduce(
       (total, character) => total + character.charCodeAt(0),
       0,

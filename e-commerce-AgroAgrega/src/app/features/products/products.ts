@@ -213,7 +213,6 @@ export class ProductsComponent {
   readonly availableBrands = computed(() => {
     const apiBrands = this.apiCatalog()?.facets?.brands;
     if (apiBrands) return apiBrands.filter((brand) => brand !== 'none');
-
     const brands = this.products()
       .map((product) => product.brand)
       .filter((brand): brand is string => Boolean(brand && brand !== 'none'));
