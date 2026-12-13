@@ -5,6 +5,7 @@ import { StorageService } from './storage.service';
 import { TokenAuth } from './token.service';
 import { SHA256 } from 'crypto-js';
 import { UserModel } from '@models/user';
+import { ApiSessionService } from './api-session.service';
 
 // Verifica login, cadastro, recuperação de senha, logout e remoção de conta.
 describe('Teste de autenticação', () => {
@@ -19,7 +20,7 @@ describe('Teste de autenticação', () => {
     const storageMock = {
       getUser: vi.fn().mockReturnValue(user),
     }; // Cria um storage falso para o teste
-                          // ambos são necessários para o Auth, já que são utilizados no login
+    // ambos são necessários para o Auth, já que são utilizados no login
     const tokenMock = {
       getId: vi.fn().mockReturnValue(''),
       checkToken: vi.fn().mockReturnValue(false),
@@ -135,9 +136,54 @@ describe('Teste de autenticação', () => {
   it('deve retornar falso ao remover conta sem usuário', () => {
     const tokenMock = { getId: vi.fn().mockReturnValue('') };
     TestBed.configureTestingModule({
-      providers: [Auth, { provide: StorageService, useValue: {} }, { provide: TokenAuth, useValue: tokenMock }],
+      providers: [
+        Auth,
+        { provide: StorageService, useValue: {} },
+        { provide: TokenAuth, useValue: tokenMock },
+      ],
     });
 
     expect(TestBed.inject(Auth).removeAccount()).toBe(false);
+  });
+
+  it('deve autenticar usando uma sessão emitida pela API', () => {
+    sessionStorage.clear();
+
+    const tokenMock = {
+      getId: vi.fn().mockReturnValue(''),
+      checkToken: vi.fn().mockReturnValue(false),
+      deleteToken: vi.fn(),
+    };
+
+    TestBed.configureTestingModule({
+      providers: [
+        Auth,
+        ApiSessionService,
+        { provide: StorageService, useValue: {} },
+        { provide: TokenAuth, useValue: tokenMock },
+      ],
+    });
+
+    const auth = TestBed.inject(Auth);
+
+    const session = {
+      accessToken: 'jwt-backend-real',
+      user: {
+        id: 'user-api-123',
+        name: 'João Silva',
+        email: 'joao@example.com',
+        role: 'CUSTOMER',
+      },
+    };
+
+    auth.loginWithApiSession(session);
+
+    expect(auth.isLoggedIn()).toBe(true);
+    expect(auth.currentUserId()).toBe('user-api-123');
+    expect(auth.getId()).toBe('user-api-123');
+    expect(auth.getName()).toBe('João Silva');
+    expect(auth.getEmail()).toBe('joao@example.com');
+
+    expect(tokenMock.deleteToken).toHaveBeenCalled();
   });
 });

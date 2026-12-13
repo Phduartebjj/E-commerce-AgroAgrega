@@ -1,46 +1,32 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
-import { Auth } from '@core/services/auth/auth.service';
+import { PasswordRecoveryService } from '@core/services/auth/password-recovery.service';
 
 @Component({
   selector: 'app-reset-password',
-  imports: [
-    ReactiveFormsModule,
-    RouterLink,
-  ],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './reset-password.html',
   styleUrl: './reset-password.css',
 })
 export class ResetPassword {
   private readonly fb = inject(FormBuilder);
-  private readonly auth = inject(Auth);
   private readonly route = inject(ActivatedRoute);
+  private readonly passwordRecovery = inject(PasswordRecoveryService);
 
   readonly showPassword = signal(false);
   readonly showPasswordConfirmation = signal(false);
   readonly submitted = signal(false);
+  readonly isSubmitting = signal(false);
 
   readonly passwordError = signal('');
   readonly passwordConfirmationError = signal('');
   readonly resetError = signal('');
 
   readonly resetForm = this.fb.nonNullable.group({
-    password: [
-      '',
-      [
-        Validators.required,
-        Validators.minLength(6),
-      ],
-    ],
-
-    passwordConfirmation: [
-      '',
-      [
-        Validators.required,
-      ],
-    ],
+    password: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(72)]],
+    passwordConfirmation: ['', [Validators.required]],
   });
 
   get password(): string {
@@ -52,10 +38,7 @@ export class ResetPassword {
   }
 
   get passwordsMatch(): boolean {
-    return (
-      this.password ===
-      this.passwordConfirmation
-    );
+    return this.password === this.passwordConfirmation;
   }
 
   onSubmit(event: SubmitEvent): void {
@@ -63,82 +46,59 @@ export class ResetPassword {
 
     this.clearErrors();
 
-    const password =
-      this.sanitizePassword(
-        this.password,
-      );
-
-    const passwordConfirmation =
-      this.sanitizePassword(
-        this.passwordConfirmation,
-      );
-
-    this.resetForm.controls.password.setValue(
-      password,
-    );
-
-    this.resetForm.controls.passwordConfirmation.setValue(
-      passwordConfirmation,
-    );
-
-    if (!password) {
-      this.passwordError.set(
-        'Informe uma nova senha.',
-      );
-
+    if (this.isSubmitting()) {
       return;
     }
 
-    if (password.length < 6) {
-      this.passwordError.set(
-        'A senha deve ter pelo menos 6 caracteres.',
-      );
+    const password = this.password;
+    const passwordConfirmation = this.passwordConfirmation;
 
+    if (!password) {
+      this.passwordError.set('Informe uma nova senha.');
+      return;
+    }
+
+    if (password.length < 8) {
+      this.passwordError.set('A senha deve ter pelo menos 8 caracteres.');
+      return;
+    }
+
+    if (password.length > 72) {
+      this.passwordError.set('A senha deve ter no máximo 72 caracteres.');
       return;
     }
 
     if (!passwordConfirmation) {
-      this.passwordConfirmationError.set(
-        'Confirme sua senha.',
-      );
-
+      this.passwordConfirmationError.set('Confirme sua senha.');
       return;
     }
 
     if (!this.passwordsMatch) {
-      this.passwordConfirmationError.set(
-        'As senhas precisam ser iguais.',
-      );
-
+      this.passwordConfirmationError.set('As senhas precisam ser iguais.');
       return;
     }
 
-    const email =
-      this.getEmail();
+    const token = this.getToken();
 
-    if (!email) {
-      this.resetError.set(
-        'Não foi possível identificar o e-mail para redefinir a senha.',
-      );
-
+    if (!/^[a-f0-9]{64}$/.test(token)) {
+      this.resetError.set('O link de recuperação é inválido ou expirou. Solicite um novo link.');
       return;
     }
 
-    const reset =
-      this.auth.resetPassword(
-        email,
-        password,
-      );
+    this.isSubmitting.set(true);
 
-    if (!reset.res) {
-      this.resetError.set(
-        'Não foi possível alterar sua senha.',
-      );
-
-      return;
-    }
-
-    this.submitted.set(true);
+    this.passwordRecovery.resetPassword(token, password).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.submitted.set(true);
+      },
+      error: () => {
+        this.isSubmitting.set(false);
+        this.resetError.set(
+          'Não foi possível redefinir sua senha. O link pode ter expirado ou já ter sido utilizado. Solicite um novo link.',
+        );
+      },
+    });
   }
 
   onPasswordInput(): void {
@@ -152,15 +112,11 @@ export class ResetPassword {
   }
 
   togglePassword(): void {
-    this.showPassword.update(
-      value => !value,
-    );
+    this.showPassword.update((value) => !value);
   }
 
   togglePasswordConfirmation(): void {
-    this.showPasswordConfirmation.update(
-      value => !value,
-    );
+    this.showPasswordConfirmation.update((value) => !value);
   }
 
   clearErrors(): void {
@@ -169,21 +125,7 @@ export class ResetPassword {
     this.resetError.set('');
   }
 
-  private getEmail(): string {
-    return (
-      this.route.snapshot.queryParamMap
-        .get('email')
-        ?.trim()
-        .toLowerCase() ?? ''
-    );
-  }
-
-  private sanitizePassword(
-    password: string,
-  ): string {
-    return password
-      .trim()
-      .replace(/\s+/g, '')
-      .replace(/[<>]/g, '');
+  private getToken(): string {
+    return this.route.snapshot.queryParamMap.get('token')?.trim() ?? '';
   }
 }

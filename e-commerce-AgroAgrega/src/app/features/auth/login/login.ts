@@ -1,22 +1,52 @@
-declare const google: any;
-
-import {
-  Component,
-  inject,
-  signal,
-  PLATFORM_ID,
-  NgZone,
-  AfterViewInit,
-  ViewChild,
-  ElementRef,
-  DestroyRef,
-} from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
+import {
+  AfterViewInit,
+  Component,
+  DestroyRef,
+  inject,
+  NgZone,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { jwtDecode } from 'jwt-decode';
+import { finalize } from 'rxjs';
 
 import { Auth } from '@core/services/auth/auth.service';
+import { GoogleAuthService } from '@core/services/auth/google-auth.service';
+
+import { environment } from '../../../../environments/environment';
+
+interface GoogleCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleRenderButtonOptions {
+  theme: 'outline';
+  size: 'large';
+  text: 'signin_with';
+  shape: 'rectangular';
+  width: number;
+  locale: string;
+}
+
+interface GoogleIdentityApi {
+  initialize(options: {
+    client_id: string;
+    callback: (response: GoogleCredentialResponse) => void;
+  }): void;
+
+  renderButton(element: HTMLElement, options: GoogleRenderButtonOptions): void;
+}
+
+interface GoogleIdentityServices {
+  accounts?: {
+    id?: GoogleIdentityApi;
+  };
+}
+
+declare const google: GoogleIdentityServices | undefined;
 
 @Component({
   selector: 'app-login',
@@ -27,12 +57,15 @@ import { Auth } from '@core/services/auth/auth.service';
 export class Login implements AfterViewInit {
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(Auth);
+  private readonly googleAuth = inject(GoogleAuthService);
   private readonly router = inject(Router);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly ngZone = inject(NgZone);
   private readonly destroyRef = inject(DestroyRef);
-  readonly googleUnavailable = signal(false);
+  private googleInitialized = false;
 
+  readonly googleLoading = signal(false);
+  readonly googleUnavailable = signal(false);
   readonly showPassword = signal(false);
 
   readonly emailError = signal('');
@@ -41,9 +74,7 @@ export class Login implements AfterViewInit {
 
   readonly loginForm = this.fb.nonNullable.group({
     email: ['', [Validators.required, Validators.email]],
-
     password: ['', Validators.required],
-
     remember: [true],
   });
 
@@ -52,41 +83,60 @@ export class Login implements AfterViewInit {
   }
 
   ngAfterViewInit(): void {
-    if (!isPlatformBrowser(this.platformId)) return;
+    if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
 
-    const script = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+    const script = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
+
     const initialize = () => this.initGoogleLogin();
     const unavailable = () => this.googleUnavailable.set(true);
+
     script?.addEventListener('load', initialize);
     script?.addEventListener('error', unavailable);
+
     const timer = setTimeout(initialize);
+
     const timeout = setTimeout(() => {
-      if (typeof google === 'undefined' || !google.accounts?.id) unavailable();
+      if (typeof google === 'undefined' || !google.accounts?.id) {
+        unavailable();
+      }
     }, 5000);
+
     this.destroyRef.onDestroy(() => {
       clearTimeout(timer);
       clearTimeout(timeout);
+
       script?.removeEventListener('load', initialize);
       script?.removeEventListener('error', unavailable);
     });
   }
 
   private initGoogleLogin(): void {
+    if (this.googleInitialized) {
+      return;
+    }
+
     const googleButton = document.getElementById('google-btn');
 
     if (!googleButton) {
-      console.error('#google-btn não encontrado');
+      console.error('#google-btn não encontrado.');
       return;
     }
 
-    if (typeof google === 'undefined' || !google.accounts?.id) {
+    const googleIdentity = typeof google === 'undefined' ? undefined : google.accounts?.id;
+
+    if (!googleIdentity) {
       return;
     }
+
     this.googleUnavailable.set(false);
 
-    google.accounts.id.initialize({
-      client_id: '740887151146-vhcosdbujqt0iigquqecnj9b1b94pnl3.apps.googleusercontent.com',
-      callback: (response: any) => {
+    googleIdentity.initialize({
+      client_id: environment.googleClientId,
+      callback: (response: GoogleCredentialResponse) => {
         this.ngZone.run(() => {
           this.handleGoogleLogin(response);
         });
@@ -95,7 +145,7 @@ export class Login implements AfterViewInit {
 
     googleButton.innerHTML = '';
 
-    google.accounts.id.renderButton(googleButton, {
+    googleIdentity.renderButton(googleButton, {
       theme: 'outline',
       size: 'large',
       text: 'signin_with',
@@ -103,9 +153,11 @@ export class Login implements AfterViewInit {
       width: Math.min(400, googleButton.clientWidth || 320),
       locale: 'pt-BR',
     });
+
+    this.googleInitialized = true;
   }
 
-  private handleGoogleLogin(response: any): void {
+  private handleGoogleLogin(response: GoogleCredentialResponse): void {
     const credential = response?.credential;
 
     if (!credential) {
@@ -116,27 +168,39 @@ export class Login implements AfterViewInit {
       return;
     }
 
-    try {
-      // Decodifica os dados do usuário contidos no token do Google
-      const payload = jwtDecode<{
-        sub: string;
-        name: string;
-        email: string;
-      }>(credential);
-
-      // Registra a sessão no AuthService
-      this.auth.loginWithGoogle({
-        id: payload.sub,
-        name: payload.name || payload.email.split('@')[0],
-        email: payload.email,
-      });
-
-      // Redireciona para a página anterior ou Home
-      this.router.navigateByUrl(this.lastUrl() || '/');
-    } catch (err) {
-      console.error('Erro ao decodificar token do Google:', err);
-      this.loginError.set('Erro ao processar o login com o Google.');
+    if (this.googleLoading()) {
+      return;
     }
+
+    this.clearErrors();
+    this.googleLoading.set(true);
+
+    this.googleAuth
+      .login(credential)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.googleLoading.set(false)),
+      )
+      .subscribe({
+        next: ({ data }) => {
+          try {
+            this.auth.loginWithApiSession(data);
+
+            void this.router.navigateByUrl(this.lastUrl() || '/');
+          } catch (error) {
+            console.error('Erro ao armazenar a sessão do Google:', error);
+
+            this.loginError.set('Não foi possível concluir sua autenticação.');
+          }
+        },
+        error: (error: unknown) => {
+          console.error('Erro ao autenticar com Google:', error);
+
+          this.loginError.set(
+            'Não foi possível entrar com o Google. Verifique sua conexão e tente novamente.',
+          );
+        },
+      });
   }
 
   onSubmit(event: SubmitEvent): void {
@@ -170,11 +234,10 @@ export class Login implements AfterViewInit {
 
     if (!authenticated) {
       this.loginError.set('E-mail ou senha inválidos.');
-
       return;
     }
 
-    this.router.navigateByUrl(this.lastUrl() || '/');
+    void this.router.navigateByUrl(this.lastUrl() || '/');
   }
 
   togglePassword(): void {
@@ -203,7 +266,6 @@ export class Login implements AfterViewInit {
 
   private lastUrl(): string {
     const queryString = this.router.url.split('?')[1] ?? '';
-
     const params = new URLSearchParams(queryString);
 
     return params.get('returnUrl') ?? '';

@@ -1,29 +1,55 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
-import { describe, expect, it, vi } from 'vitest';
-import { Auth } from '@core/services/auth/auth.service';
+import { of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PasswordRecoveryService } from '@core/services/auth/password-recovery.service';
 import { ResetPassword } from './reset-password';
 
-// Verifica a validação e o envio do formulário de redefinição de senha.
+const recoveryMock = {
+  resetPassword: vi.fn(),
+};
+
 describe('ResetPassword', () => {
   let component: ResetPassword;
   let fixture: ComponentFixture<ResetPassword>;
-  const authMock = { resetPassword: vi.fn() };
+  let recoveryToken: string | null;
 
   beforeEach(async () => {
-    authMock.resetPassword.mockReset();
+    recoveryToken = 'a'.repeat(64);
+
+    recoveryMock.resetPassword.mockReset();
+    recoveryMock.resetPassword.mockReturnValue(
+      of({
+        success: true,
+        data: { message: 'Senha redefinida com sucesso.' },
+      }),
+    );
+
     await TestBed.configureTestingModule({
       imports: [ResetPassword],
       providers: [
         provideRouter([]),
-        { provide: Auth, useValue: authMock },
-        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: new URLSearchParams() } } },
+        {
+          provide: PasswordRecoveryService,
+          useValue: recoveryMock,
+        },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: {
+              queryParamMap: {
+                get: (key: string) => (key === 'token' ? recoveryToken : null),
+              },
+            },
+          },
+        },
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ResetPassword);
     component = fixture.componentInstance;
+
     await fixture.whenStable();
   });
 
@@ -32,31 +58,84 @@ describe('ResetPassword', () => {
   });
 
   it('deve validar senha e confirmação', () => {
-    const event = { preventDefault: vi.fn() } as unknown as SubmitEvent;
+    const event = {
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent;
+
     component.onSubmit(event);
+
     expect(component.passwordError()).toBe('Informe uma nova senha.');
 
-    component.resetForm.controls.password.setValue('123');
-    component.resetForm.controls.passwordConfirmation.setValue('123');
-    component.onSubmit(event);
-    expect(component.passwordError()).toBe('A senha deve ter pelo menos 6 caracteres.');
+    component.resetForm.setValue({
+      password: '1234567',
+      passwordConfirmation: '1234567',
+    });
 
-    component.resetForm.controls.password.setValue('123456');
-    component.resetForm.controls.passwordConfirmation.setValue('654321');
     component.onSubmit(event);
+
+    expect(component.passwordError()).toBe('A senha deve ter pelo menos 8 caracteres.');
+
+    component.resetForm.setValue({
+      password: '12345678',
+      passwordConfirmation: '87654321',
+    });
+
+    component.onSubmit(event);
+
     expect(component.passwordConfirmationError()).toBe('As senhas precisam ser iguais.');
   });
 
-  it('deve informar email ausente e limpar estados de interação', () => {
-    component.resetForm.setValue({ password: '123456', passwordConfirmation: '123456' });
-    component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
-    expect(component.resetError()).toContain('identificar o e-mail');
+  it('deve rejeitar a ausência do token de recuperação', () => {
+    recoveryToken = null;
 
-    component.togglePassword();
-    component.togglePasswordConfirmation();
-    expect(component.showPassword()).toBe(true);
-    expect(component.showPasswordConfirmation()).toBe(true);
-    component.clearErrors();
-    expect(component.resetError()).toBe('');
+    component.resetForm.setValue({
+      password: 'NovaSenha123',
+      passwordConfirmation: 'NovaSenha123',
+    });
+
+    component.onSubmit({
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent);
+
+    expect(component.resetError()).toContain('inválido ou expirou');
+
+    expect(recoveryMock.resetPassword).not.toHaveBeenCalled();
+    expect(component.submitted()).toBe(false);
+  });
+
+  it('deve enviar o token e a nova senha para a API', () => {
+    component.resetForm.setValue({
+      password: 'NovaSenha123',
+      passwordConfirmation: 'NovaSenha123',
+    });
+
+    component.onSubmit({
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent);
+
+    expect(recoveryMock.resetPassword).toHaveBeenCalledOnce();
+
+    expect(recoveryMock.resetPassword).toHaveBeenCalledWith('a'.repeat(64), 'NovaSenha123');
+
+    expect(component.submitted()).toBe(true);
+    expect(component.isSubmitting()).toBe(false);
+  });
+
+  it('deve apresentar erro quando a API rejeitar a redefinição', () => {
+    recoveryMock.resetPassword.mockReturnValueOnce(throwError(() => new Error('Token expirado')));
+
+    component.resetForm.setValue({
+      password: 'NovaSenha123',
+      passwordConfirmation: 'NovaSenha123',
+    });
+
+    component.onSubmit({
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent);
+
+    expect(component.resetError()).toContain('O link pode ter expirado');
+
+    expect(component.submitted()).toBe(false);
+    expect(component.isSubmitting()).toBe(false);
   });
 });

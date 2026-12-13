@@ -11,6 +11,7 @@ export const envSchema = z.object({
   SEED_ADMIN_PASSWORD: z.string().min(8).optional(),
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.string().default('1d'),
+  GOOGLE_CLIENT_ID: z.string().min(1),
 });
 
 export type Env = z.infer<typeof envSchema>;

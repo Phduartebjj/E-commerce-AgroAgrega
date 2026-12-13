@@ -9,13 +9,15 @@ import { routes } from './app.routes';
 
 import { provideClientHydration, withEventReplay } from '@angular/platform-browser';
 
+import { authInterceptor } from './core/interceptors/auth.interceptor';
+
 registerLocaleData(localePt);
 
 export const appConfig: ApplicationConfig = {
   providers: [
     { provide: LOCALE_ID, useValue: 'pt-BR' },
     provideBrowserGlobalErrorListeners(),
-    provideHttpClient(withFetch(), withInterceptors([networkErrorInterceptor])),
+    provideHttpClient(withFetch(), withInterceptors([authInterceptor, networkErrorInterceptor])),
 
     provideRouter(
       routes,

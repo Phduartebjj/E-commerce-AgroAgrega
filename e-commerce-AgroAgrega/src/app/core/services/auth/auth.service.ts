@@ -3,43 +3,40 @@ import { StorageService } from './storage.service';
 import { TokenAuth } from './token.service';
 import * as crypt from 'crypto-js';
 import { ServiceResponse } from '@models/serviceResponse';
+import { ApiSessionService, type ApiAuthSession } from './api-session.service';
 
 @Injectable({
   providedIn: 'root',
 })
 export class Auth {
-  private Storage = inject(StorageService);
-  private Token = inject(TokenAuth);
+  private readonly apiSession = inject(ApiSessionService);
+  private readonly Storage = inject(StorageService);
+  private readonly Token = inject(TokenAuth);
 
   readonly currentUserId = signal<string | null>(this.getInitialUserId());
 
   private getInitialUserId(): string | null {
+    const apiUserId = this.apiSession.getUser()?.id;
+
+    if (apiUserId) {
+      return apiUserId;
+    }
+
     const id = this.Token.getId();
     return id || null;
   }
 
   public isLoggedIn(): boolean {
-    return this.Token.checkToken();
+    return this.apiSession.isAuthenticated() || this.Token.checkToken();
   }
 
-  loginWithGoogle(googleUser: { id: string; name: string; email: string }): void {
-    const existing = this.Storage.getUser(googleUser.email);
-    if (!existing) {
-      this.Storage.setUser({
-        id: googleUser.id,
-        name: googleUser.name,
-        email: googleUser.email,
-        password: '',
-      });
-    }
+  loginWithApiSession(session: ApiAuthSession): void {
+    this.apiSession.setSession(session);
 
-    this.Token.setToken({
-      id: googleUser.id,
-      name: googleUser.name,
-      email: googleUser.email,
-    });
+    // Remove a sessão antiga para evitar duas fontes de autenticação.
+    this.Token.deleteToken();
 
-    this.currentUserId.set(googleUser.id);
+    this.currentUserId.set(session.user.id);
   }
 
   login(email: string, password: string): boolean {
@@ -71,7 +68,9 @@ export class Auth {
       password,
     });
 
-    if (!user.res) return { res: user.res, message: user.message };
+    if (!user.res) {
+      return { res: user.res, message: user.message };
+    }
 
     this.Token.setToken({
       id,
@@ -86,14 +85,12 @@ export class Auth {
 
   resetPassword(email: string, newPassword: string): ServiceResponse {
     newPassword = crypt.SHA256(newPassword).toString();
-    const resetPassword = this.Storage.updatePasswordUser(email, newPassword);
 
-    return resetPassword;
+    return this.Storage.updatePasswordUser(email, newPassword);
   }
 
   updateEmail(newEmail: string): ServiceResponse {
-    const response = this.Storage.updateEmailUser(this.getId(), newEmail);
-    return response;
+    return this.Storage.updateEmailUser(this.getId(), newEmail);
   }
 
   deleteAccount(id: string): void {
@@ -101,39 +98,44 @@ export class Auth {
   }
 
   getId(): string {
-    return this.Token.getId();
+    return this.apiSession.getUser()?.id ?? this.Token.getId();
   }
 
   getName(): string {
-    return this.Token.getName();
+    return this.apiSession.getUser()?.name ?? this.Token.getName();
   }
 
   getEmail(): string {
-    return this.Token.getEmail();
+    return this.apiSession.getUser()?.email ?? this.Token.getEmail();
   }
 
   updateProfile(name: string, email: string): ServiceResponse {
     const id = this.getId();
     const result = this.Storage.updateProfile(id, name, email);
+
     if (!result.res) return result;
 
     this.Token.deleteToken();
     this.Token.setToken({ id, name, email });
+
     return result;
   }
 
   logout(): void {
+    this.apiSession.clearSession();
     this.Token.deleteToken();
     this.currentUserId.set(null);
   }
 
   removeAccount(): boolean {
     const id = this.getId();
+
     if (!id) {
       return false;
     }
 
     const removed = this.Storage.removeUser(id);
+
     if (removed) {
       this.logout();
     }

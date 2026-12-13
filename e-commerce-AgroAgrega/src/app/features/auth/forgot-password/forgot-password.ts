@@ -2,7 +2,9 @@ import { Component, inject, signal } from '@angular/core';
 
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
+
+import { PasswordRecoveryService } from '@core/services/auth/password-recovery.service';
 
 @Component({
   selector: 'app-forgot-password',
@@ -11,8 +13,12 @@ import { Router, RouterLink } from '@angular/router';
   imports: [ReactiveFormsModule, RouterLink],
 })
 export class ForgotPassword {
+  private readonly passwordRecovery = inject(PasswordRecoveryService);
+
+  readonly isSubmitting = signal(false);
+  readonly submitError = signal('');
+
   private readonly fb = inject(FormBuilder);
-  private readonly router = inject(Router);
 
   readonly submitted = signal(false);
   readonly emailError = signal('');
@@ -29,6 +35,7 @@ export class ForgotPassword {
     event.preventDefault();
 
     this.emailError.set('');
+    this.submitError.set('');
 
     const email = this.sanitizeEmail(this.email);
 
@@ -36,27 +43,35 @@ export class ForgotPassword {
 
     if (!email) {
       this.emailError.set('Informe seu e-mail.');
-
       return;
     }
 
     if (!this.isValidEmail(email)) {
       this.emailError.set('Informe um e-mail válido.');
-
       return;
     }
 
-    this.submitted.set(true);
+    if (this.isSubmitting()) {
+      return;
+    }
 
-    this.router.navigate(['/reset-password'], {
-      queryParams: {
-        email,
+    this.isSubmitting.set(true);
+
+    this.passwordRecovery.requestPasswordReset(email).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.submitted.set(true);
+      },
+      error: () => {
+        this.isSubmitting.set(false);
+        this.submitError.set('Não foi possível solicitar a recuperação agora. Tente novamente.');
       },
     });
   }
 
   onEmailInput(): void {
     this.emailError.set('');
+    this.submitError.set('');
   }
 
   private sanitizeEmail(value: string): string {
