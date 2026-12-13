@@ -58,7 +58,7 @@ describe('UsersService addresses', () => {
     expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: userId, 'addresses.4': { $exists: false } },
       { $push: { addresses: { ...address, cep: '12345678', state: 'SP' } } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
     expect(result.id).toBe(addressId);
     expect(result.cep).toBe('12345678');
@@ -84,7 +84,7 @@ describe('UsersService addresses', () => {
     expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: userId, 'addresses._id': addressId },
       { $set: { 'addresses.$.city': 'Campinas' } },
-      { new: true, runValidators: true },
+      { returnDocument: 'after', runValidators: true },
     );
   });
 });

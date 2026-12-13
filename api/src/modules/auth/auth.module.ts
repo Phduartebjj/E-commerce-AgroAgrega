@@ -8,6 +8,7 @@ import { Env } from '@config/env.js';
 
 @Module({
     imports: [UsersModule, JwtModule.registerAsync({
+        global: true,
         inject: [ConfigService],
         useFactory: (config: ConfigService<Env, true>) => ({
             secret: config.get('JWT_SECRET', { infer: true }),

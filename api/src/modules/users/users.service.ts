@@ -56,7 +56,7 @@ export class UsersService {
       .findOneAndUpdate(
         { _id: userId, 'addresses.4': { $exists: false } },
         { $push: { addresses: address } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       )
       .select('addresses')
       .exec();
@@ -103,7 +103,7 @@ export class UsersService {
       .findOneAndUpdate(
         { _id: userId, 'addresses._id': addressId },
         { $set: fields },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       )
       .select('addresses')
       .exec();
@@ -128,7 +128,7 @@ export class UsersService {
       .findOneAndUpdate(
         { _id: userId, 'addresses._id': addressId },
         { $pull: { addresses: { _id: addressId } } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .select('_id')
       .exec();
