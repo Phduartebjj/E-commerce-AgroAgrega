@@ -89,7 +89,9 @@ describe('listProductsQuerySchema', () => {
   });
 
   it('valida ObjectId no param id', () => {
-    expect(productIdParamSchema.safeParse('665f1a2b3c4d5e6f7a8b9c0d').success).toBe(true);
+    expect(
+      productIdParamSchema.safeParse('665f1a2b3c4d5e6f7a8b9c0d').success,
+    ).toBe(true);
     expect(productIdParamSchema.safeParse('id-invalido').success).toBe(false);
   });
 });
@@ -106,7 +108,11 @@ describe('ProductsService', () => {
       });
 
       expect(find).toHaveBeenCalledWith({ active: true });
-      expect(sort).toHaveBeenCalledWith({ weeklySales: -1, rating: -1, _id: 1 });
+      expect(sort).toHaveBeenCalledWith({
+        weeklySales: -1,
+        rating: -1,
+        _id: 1,
+      });
       expect(skip).toHaveBeenCalledWith(0);
       expect(limit).toHaveBeenCalledWith(12);
       expect(result).toEqual({
@@ -168,9 +174,9 @@ describe('ProductsService', () => {
     it('lança NotFoundException quando o produto não existe', async () => {
       const { service } = makeService([]);
 
-      await expect(service.findById('665f1a2b3c4d5e6f7a8b9c0d')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.findById('665f1a2b3c4d5e6f7a8b9c0d'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

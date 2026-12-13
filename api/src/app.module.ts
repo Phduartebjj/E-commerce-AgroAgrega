@@ -26,9 +26,9 @@ import { AuthModule } from '@modules/auth/auth.module.js';
     ProductsModule,
     CouponsModule,
     CartsModule,
-    AuthModule
+    AuthModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule { }
+export class AppModule {}

@@ -27,7 +27,8 @@ const normalizeBrands = (value: unknown) => {
 export const listProductsQuerySchema = z
   .object({
     search: z.preprocess(
-      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      (value) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
       z.string().trim().max(120).optional(),
     ),
     category: z.preprocess(

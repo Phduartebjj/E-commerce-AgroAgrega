@@ -1,0 +1,97 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
+
+export const PAYMENT_METHODS = [
+  'PIX',
+  'CREDIT_CARD',
+  'DEBIT_CARD',
+  'BOLETO',
+] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const STATUS = [
+  'PENDING',
+  'CONFIRMED',
+  'CANCELLED',
+  'SHIPPED',
+  'DELIVERED',
+] as const;
+export type Status = (typeof STATUS)[number];
+
+const centsProp = {
+  type: Number,
+  min: 0,
+  validate: {
+    validator: Number.isInteger,
+    message: 'Valor deve ser inteiro (centavos)',
+  },
+};
+
+@Schema({ _id: false })
+export class OrderItem {
+  @Prop({ required: true, type: Types.ObjectId, ref: 'Product' })
+  productId: Types.ObjectId;
+
+  @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
+  sellerId: Types.ObjectId;
+  @Prop({ required: true, type: String, trim: true })
+  title: string;
+  @Prop({ type: String, required: true })
+  image: string;
+  @Prop({
+    required: true,
+    type: Number,
+    min: 1,
+    max: 99,
+    validate: {
+      validator: (v: number) => Number.isInteger(v),
+      message: 'A quantidade deve ser um número inteiro',
+    },
+  })
+  quantity: number;
+
+  @Prop({ required: true, ...centsProp })
+  unitPriceCents: number;
+
+  @Prop({ required: true, ...centsProp })
+  subtotalCents: number;
+}
+
+export const OrderItemSchema = SchemaFactory.createForClass(OrderItem);
+
+@Schema({ timestamps: true })
+export class Order {
+  @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
+  userId: Types.ObjectId;
+
+  @Prop({ required: true, enum: PAYMENT_METHODS })
+  paymentMethod: PaymentMethod;
+
+  @Prop({ enum: STATUS, default: 'PENDING' })
+  status: Status;
+
+  @Prop({
+    type: [OrderItemSchema],
+    validate: {
+      validator: (v: OrderItem[]) => v.length > 0,
+      message: 'O pedido deve conter pelo menos um item',
+    },
+  })
+  items: OrderItem[];
+
+  @Prop({ required: true, ...centsProp })
+  subtotalCents: number;
+  @Prop({ default: 0, ...centsProp })
+  discountCents: number;
+  @Prop({ required: true, ...centsProp })
+  shippingCents: number;
+  @Prop({ required: true, ...centsProp })
+  totalCents: number;
+  @Prop({ type: String, trim: true, uppercase: true })
+  couponCode?: string;
+
+  @Prop({ type: String })
+  mercadoPagoPaymentId?: string;
+}
+
+export const OrderSchema = SchemaFactory.createForClass(Order);
