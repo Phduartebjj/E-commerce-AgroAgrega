@@ -1,13 +1,53 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { isPlatformBrowser } from '@angular/common';
 import { computed, DestroyRef, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { Observable, catchError, map, of, throwError } from 'rxjs';
 import { productsItems } from '../../data/products';
 import { ProductCategory, ProductModel, ReviewModel } from '../../../models/product';
+import type { BrandOption } from '../../../models/product';
+import { environment } from '../../../../environments/environment';
+import type { ApiSuccessResponse } from '../../models/api-response.model';
+
+interface ProductApiRecord {
+  id: string;
+  title: string;
+  description: string;
+  priceCents: number;
+  originalPriceCents?: number | null;
+  category: ProductCategory;
+  brand?: BrandOption;
+  images: string[];
+  stock?: number;
+  rating: number;
+  reviewCount?: number;
+  weeklySales?: number;
+  originCep: string;
+  active: boolean;
+}
+
+function mapApiProduct(product: ProductApiRecord): ProductModel {
+  return {
+    id: product.id,
+    title: product.title,
+    description: product.description,
+    price: product.priceCents / 100,
+    originalPrice: product.originalPriceCents == null
+      ? undefined
+      : product.originalPriceCents / 100,
+    category: product.category,
+    brand: product.brand,
+    images: product.images,
+    rating: product.rating,
+    weeklySales: product.weeklySales,
+  };
+}
 
 @Injectable({
   providedIn: 'root',
 })
 export class ProductService {
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly http = inject(HttpClient, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
   private readonly baseProducts = signal<ProductModel[]>(productsItems);
   private readonly catalogDate = signal(new Date());
@@ -60,6 +100,141 @@ export class ProductService {
   deleteProduct(id: string): void {
     this.baseProducts.update((items) => items.filter((item) => item.id !== id));
     this.persistCatalog();
+  }
+
+  /**
+   * Cria um produto via API (POST /products). Somente admin.
+   */
+  createProductApi(product: Omit<ProductModel, 'id'>): Observable<ProductModel> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return throwError(() => new Error('HTTP client indisponível.'));
+    }
+
+    const payload: Omit<ProductApiRecord, 'id'> = {
+      title: product.title.trim(),
+      description: product.description.trim(),
+      priceCents: Math.round(product.price * 100),
+      originalPriceCents: product.originalPrice
+        ? Math.round(product.originalPrice * 100)
+        : undefined,
+      category: product.category,
+      brand: product.brand,
+      images: product.images,
+      stock: 0,
+      rating: product.rating ?? 0,
+      reviewCount: 0,
+      weeklySales: product.weeklySales ?? 0,
+      originCep: '20211060',
+      active: true,
+    };
+
+    return this.http
+      .post<ApiSuccessResponse<ProductApiRecord>>(
+        `${environment.apiUrl}/products`,
+        payload,
+      )
+      .pipe(
+        map((response: ApiSuccessResponse<ProductApiRecord>) => {
+          if (response?.success !== true || !response.data) {
+            throw new Error('A API retornou uma resposta inválida.');
+          }
+          return mapApiProduct(response.data);
+        }),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse) {
+            const status = error.status;
+            if (status === 400 || status === 403 || status === 404) {
+              return throwError(() => error);
+            }
+          }
+          return throwError(() => error);
+        }),
+      );
+  }
+
+  /**
+   * Atualiza um produto via API (PATCH /products/:id). Somente admin.
+   */
+  updateProductApi(
+    id: string,
+    product: Partial<Omit<ProductModel, 'id'>>,
+  ): Observable<ProductModel> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return throwError(() => new Error('HTTP client indisponível.'));
+    }
+
+    const payload: Partial<ProductApiRecord> = {};
+    if (product.title !== undefined) payload.title = product.title.trim();
+    if (product.description !== undefined) {
+      payload.description = product.description.trim();
+    }
+    if (product.price !== undefined) {
+      payload.priceCents = Math.round(product.price * 100);
+    }
+    if (product.originalPrice !== undefined) {
+      payload.originalPriceCents = Math.round(product.originalPrice * 100);
+    }
+    if (product.category !== undefined) payload.category = product.category;
+    if (product.brand !== undefined) payload.brand = product.brand;
+    if (product.images !== undefined) payload.images = product.images;
+    if (product.rating !== undefined) payload.rating = product.rating;
+    if (product.weeklySales !== undefined) {
+      payload.weeklySales = product.weeklySales;
+    }
+
+    return this.http
+      .patch<ApiSuccessResponse<ProductApiRecord>>(
+        `${environment.apiUrl}/products/${encodeURIComponent(id)}`,
+        payload,
+      )
+      .pipe(
+        map((response: ApiSuccessResponse<ProductApiRecord>) => {
+          if (response?.success !== true || !response.data) {
+            throw new Error('A API retornou uma resposta inválida.');
+          }
+          return mapApiProduct(response.data);
+        }),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse) {
+            const status = error.status;
+            if (status === 400 || status === 403 || status === 404) {
+              return throwError(() => error);
+            }
+          }
+          return throwError(() => error);
+        }),
+      );
+  }
+
+  /**
+   * Exclui um produto via API (DELETE /products/:id). Somente admin.
+   */
+  deleteProductApi(id: string): Observable<{ id: string }> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return throwError(() => new Error('HTTP client indisponível.'));
+    }
+
+    return this.http
+      .delete<ApiSuccessResponse<{ id: string }>>(
+        `${environment.apiUrl}/products/${encodeURIComponent(id)}`,
+      )
+      .pipe(
+        map((response: ApiSuccessResponse<{ id: string }>) => {
+          if (response?.success !== true || !response.data) {
+            throw new Error('A API retornou uma resposta inválida.');
+          }
+          return response.data;
+        }),
+        catchError((error: unknown) => {
+          if (error instanceof HttpErrorResponse) {
+            const status = error.status;
+            if (status === 400 || status === 403 || status === 404) {
+              return throwError(() => error);
+            }
+          }
+          return throwError(() => error);
+        }),
+      );
   }
 
   private persistCatalog(): void {
