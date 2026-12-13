@@ -93,10 +93,10 @@ export class Order {
   @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
   userId: Types.ObjectId;
 
-  @Prop({ required: true, enum: PAYMENT_METHODS })
+  @Prop({ required: true, enum: PAYMENT_METHODS, type: String })
   paymentMethod: PaymentMethod;
 
-  @Prop({ enum: STATUS, default: 'PENDING' })
+  @Prop({ enum: STATUS, default: 'PENDING', type: String })
   status: Status;
 
   @Prop({
