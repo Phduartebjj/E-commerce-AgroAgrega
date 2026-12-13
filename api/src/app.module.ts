@@ -10,6 +10,8 @@ import { CouponsModule } from './modules/coupons/coupons.module.js';
 import { CartsModule } from './modules/carts/carts.module.js';
 import { AuthModule } from '@modules/auth/auth.module.js';
 import { OrdersModule } from '@modules/orders/orders.module.js';
+import { QuestionsModule } from '@modules/questions/questions.module.js';
+import { ReviewsModule } from '@modules/reviews/reviews.module.js';
 
 @Module({
   imports: [
@@ -29,6 +31,8 @@ import { OrdersModule } from '@modules/orders/orders.module.js';
     CartsModule,
     AuthModule,
     OrdersModule,
+    ReviewsModule,
+    QuestionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
