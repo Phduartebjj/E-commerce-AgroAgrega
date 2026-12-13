@@ -7,17 +7,20 @@ import { ConfigService } from '@nestjs/config';
 import { Env } from '@config/env.js';
 
 @Module({
-    imports: [UsersModule, JwtModule.registerAsync({
-        inject: [ConfigService],
-        useFactory: (config: ConfigService<Env, true>) => ({
-            secret: config.get('JWT_SECRET', { infer: true }),
-            signOptions: {
-                expiresIn: config.get('JWT_EXPIRES_IN', { infer: true }),
-            },
-        }),
-    }),],
-    controllers: [AuthController],
-    providers: [AuthService],
-    exports: [JwtModule],
+  imports: [
+    UsersModule,
+    JwtModule.registerAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) => ({
+        secret: config.get('JWT_SECRET', { infer: true }),
+        signOptions: {
+          expiresIn: config.get('JWT_EXPIRES_IN', { infer: true }),
+        },
+      }),
+    }),
+  ],
+  controllers: [AuthController],
+  providers: [AuthService],
+  exports: [JwtModule],
 })
-export class AuthModule { }
+export class AuthModule {}
