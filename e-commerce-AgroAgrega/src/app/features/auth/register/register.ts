@@ -62,7 +62,7 @@ export class Register {
       '',
       [
         Validators.required,
-        Validators.minLength(6),
+        Validators.minLength(8),
       ],
     ],
 
@@ -233,7 +233,7 @@ export class Register {
       passwordControl.hasError('minlength')
     ) {
       this.passwordError.set(
-        'A senha deve ter pelo menos 6 caracteres.',
+        'A senha deve ter pelo menos 8 caracteres.',
       );
     }
 
