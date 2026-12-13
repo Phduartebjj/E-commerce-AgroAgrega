@@ -56,8 +56,37 @@ export class OrderItem {
   @Prop({ required: true, ...centsProp })
   subtotalCents: number;
 }
-
 export const OrderItemSchema = SchemaFactory.createForClass(OrderItem);
+
+@Schema({ _id: false })
+export class ShippingAddress {
+  @Prop({ type: String, required: true, trim: true })
+  fullName: string;
+  @Prop({ type: String, required: true, trim: true, match: /^\d{8}$/ })
+  cep: string;
+  @Prop({ type: String, required: true, trim: true })
+  address: string;
+  @Prop({ type: String, required: true, trim: true })
+  number: string;
+  @Prop({ type: String, required: true, trim: true })
+  neighborhood: string;
+  @Prop({ type: String, required: true, trim: true })
+  city: string;
+  @Prop({
+    type: String,
+    required: true,
+    trim: true,
+    uppercase: true,
+    match: /^[A-Z]{2}$/,
+  })
+  state: string;
+  @Prop({ type: String, required: false, trim: true })
+  complement?: string;
+  @Prop({ type: String, required: false, trim: true })
+  referencePoint?: string;
+}
+export const ShippingAddressSchema =
+  SchemaFactory.createForClass(ShippingAddress);
 
 @Schema({ timestamps: true })
 export class Order {
@@ -92,6 +121,10 @@ export class Order {
 
   @Prop({ type: String })
   mercadoPagoPaymentId?: string;
+  @Prop({ required: true, type: ShippingAddressSchema })
+  shippingAddress: ShippingAddress;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);
+OrderSchema.index({ userId: 1, createdAt: -1 });
+OrderSchema.index({ status: 1, createdAt: -1 });
