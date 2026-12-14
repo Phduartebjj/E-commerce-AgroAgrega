@@ -8,7 +8,7 @@ import { FavoritesComponent } from '../favorites/favorites.component';
 
 @Component({
   selector: 'app-header',
-  imports: [RouterLink],
+  imports: [RouterLink, FavoritesComponent],
   templateUrl: './header.html',
   styleUrl: './header.css',
 })
@@ -56,12 +56,14 @@ export class Header {
   }
 
   @HostListener('document:keydown.escape')
-  closeAccountMenuOnEscape(): void {
+  closeMenusOnEscape(): void {
     this.closeAccountMenu();
+    this.closeFavorites();
   }
 
   logout(): void {
     this.closeAccountMenu();
+    this.closeFavorites();
     this.auth.logout();
     this.router.navigateByUrl('/');
   }
@@ -85,6 +87,7 @@ export class Header {
       return;
     }
 
+    if (!this.favoritesOpen()) this.favoritesService.reload();
     this.favoritesOpen.update((open) => !open);
   }
 

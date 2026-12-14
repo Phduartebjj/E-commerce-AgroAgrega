@@ -160,6 +160,23 @@
           </span>
         }
       </a>
+      <div class="favorites-header-wrapper">
+        <button
+          class="icone-favoritos"
+          type="button"
+          aria-label="Meus favoritos"
+          [attr.aria-expanded]="favoritesOpen()"
+          (click)="toggleFavorites()"
+        >
+          <img src="assets/images/favorite.webp" alt="" />
+          @if (favoritesCount() > 0) {
+            <span class="contador-favoritos">{{ favoritesCount() }}</span>
+          }
+        </button>
+        @if (favoritesOpen() && loggedIn()) {
+          <app-favorites />
+        }
+      </div>
     </div>
   </div>
   <nav class="navegar-categorias" aria-label="Categorias de produtos">
