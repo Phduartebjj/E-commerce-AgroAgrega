@@ -89,6 +89,7 @@ function mapApiProduct(product: ProductApiRecord): ProductModel {
     flashOffer: Boolean(product.flashOffer),
     flashOfferDiscount: product.flashOffer?.discountPercent,
     flashOfferDate: product.flashOffer?.endsAt.slice(0, 10),
+    
   };
 }
 
