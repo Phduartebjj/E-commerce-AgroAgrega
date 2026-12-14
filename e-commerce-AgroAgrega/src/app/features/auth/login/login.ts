@@ -14,7 +14,7 @@ import {
 import { isPlatformBrowser } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { jwtDecode } from 'jwt-decode';
+import { AuthApiService } from '@core/services/auth/auth-api.service';
 
 import { Auth } from '@core/services/auth/auth.service';
 
@@ -25,6 +25,7 @@ import { Auth } from '@core/services/auth/auth.service';
   imports: [RouterLink, ReactiveFormsModule],
 })
 export class Login implements AfterViewInit {
+  private readonly authApi = inject(AuthApiService);
   private readonly fb = inject(FormBuilder);
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
@@ -54,7 +55,9 @@ export class Login implements AfterViewInit {
   ngAfterViewInit(): void {
     if (!isPlatformBrowser(this.platformId)) return;
 
-    const script = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+    const script = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    );
     const initialize = () => this.initGoogleLogin();
     const unavailable = () => this.googleUnavailable.set(true);
     script?.addEventListener('load', initialize);
@@ -105,38 +108,45 @@ export class Login implements AfterViewInit {
     });
   }
 
-  private handleGoogleLogin(response: any): void {
+  private handleGoogleLogin(response: { credential?: string }): void {
     const credential = response?.credential;
 
     if (!credential) {
-      console.error('Google não retornou o credential.');
-
       this.loginError.set('Não foi possível realizar o login com o Google.');
-
       return;
     }
 
-    try {
-      // Decodifica os dados do usuário contidos no token do Google
-      const payload = jwtDecode<{
-        sub: string;
-        name: string;
-        email: string;
-      }>(credential);
+    this.loginError.set('');
 
-      // Registra a sessão no AuthService
-      this.auth.loginWithGoogle({
-        id: payload.sub,
-        name: payload.name || payload.email.split('@')[0],
-        email: payload.email,
-      });
+    this.authApi.loginWithGoogle(credential).subscribe({
+      next: (response) => {
+        const { accessToken, user } = response.data;
 
-      // Redireciona para a página anterior ou Home
-      this.router.navigateByUrl(this.lastUrl() || '/');
-    } catch (err) {
-      console.error('Erro ao decodificar token do Google:', err);
-      this.loginError.set('Erro ao processar o login com o Google.');
-    }
+        if (!accessToken || !user) {
+          this.loginError.set('A API retornou uma resposta de autenticação inválida.');
+          return;
+        }
+
+        this.auth.setApiSession(accessToken, user, this.loginForm.controls.remember.value);
+
+        this.router.navigateByUrl(this.lastUrl() || '/');
+      },
+
+      error: (error: unknown) => {
+        const apiError = error as {
+          error?: {
+            error?: {
+              message?: string;
+            };
+          };
+        };
+
+        this.loginError.set(
+          apiError.error?.error?.message ||
+          'Não foi possível realizar o login com o Google. Tente novamente.',
+        );
+      },
+    });
   }
 
   onSubmit(event: SubmitEvent): void {
@@ -166,15 +176,27 @@ export class Login implements AfterViewInit {
       return;
     }
 
-    const authenticated = this.auth.login(email, password);
+    this.authApi.login(email, password).subscribe({
+      next: (response) => {
+        const { accessToken, user } = response.data;
+        this.auth.setApiSession(accessToken, user, this.loginForm.controls.remember.value);
+        this.router.navigateByUrl(this.lastUrl() || '/');
+      },
+      error: (error: unknown) => {
+        const apiError = error as {
+          error?: {
+            error?: {
+              message?: string;
+            };
+          };
+        };
 
-    if (!authenticated) {
-      this.loginError.set('E-mail ou senha inválidos.');
-
-      return;
-    }
-
-    this.router.navigateByUrl(this.lastUrl() || '/');
+        this.loginError.set(
+          apiError.error?.error?.message ||
+          'Email ou senha inválidos. Tente novamente. ',
+        );
+      }
+    });
   }
 
   togglePassword(): void {
