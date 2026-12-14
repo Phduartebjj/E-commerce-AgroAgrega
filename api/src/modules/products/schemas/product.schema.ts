@@ -46,16 +46,6 @@ export class Product {
   title: string;
 
   @Prop({
-    type: String,
-    required: true,
-    trim: true,
-    minlength: 3,
-    maxlength: 80,
-    match: [/^[a-zA-Z0-9-]+$/, 'Identificador do catálogo inválido'],
-  })
-  catalogId: string;
-
-  @Prop({
     required: true,
     trim: true,
     minlength: 10,
@@ -171,4 +161,3 @@ ProductSchema.index(
   { title: 'text', description: 'text' },
   { default_language: 'portuguese', weights: { title: 3, description: 1 } },
 );
-ProductSchema.index({ catalogId: 1 }, { unique: true, sparse: true });

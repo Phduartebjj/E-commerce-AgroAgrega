@@ -11,7 +11,6 @@ const validProduct = {
   stock: 10,
   sellerId: new Types.ObjectId(),
   originCep: '20040002',
-  catalogId: 'agro-013',
 };
 
 function makeProduct(overrides: Record<string, unknown> = {}) {
@@ -21,22 +20,6 @@ function makeProduct(overrides: Record<string, unknown> = {}) {
 describe('ProductSchema', () => {
   it('aceita um produto válido', () => {
     expect(makeProduct().validateSync()).toBeUndefined();
-  });
-
-  describe('identificador do catálogo', () => {
-    it('aceita um identificador válido', () => {
-      expect(makeProduct().validateSync()).toBeUndefined();
-    });
-
-    it('recusa produto sem identificador', () => {
-      const err = makeProduct({ catalogId: undefined }).validateSync();
-      expect(err?.errors.catalogId).toBeDefined();
-    });
-
-    it('recusa identificador com caracteres inválidos', () => {
-      const err = makeProduct({ catalogId: 'agro_013' }).validateSync();
-      expect(err?.errors.catalogId).toBeDefined();
-    });
   });
 
   describe('preço', () => {

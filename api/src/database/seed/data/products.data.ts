@@ -1,5 +1,4 @@
 export interface FrontProduct {
-  catalogId: string;
   title: string;
   description: string;
   category: string;
@@ -14,7 +13,6 @@ export interface FrontProduct {
 
 export const SEED_PRODUCTS: FrontProduct[] = [
   {
-    catalogId: '1dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Kit Estação Meteorológica Inteligente AgroSense Pro',
     description:
       'Sistema completo com sensores de vento, chuva e umidade para monitoramento em campo.',
@@ -30,7 +28,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '2dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Sementes de milho híbrido SafraMax 5 kg',
     description:
       'Semente de alta produtividade com vigor e uniformidade no plantio.',
@@ -47,7 +44,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '3dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Sementes de capim braquiária Elite 10 kg',
     description:
       'Forragem de qualidade para pastejo contínuo e melhoramento do rebanho.',
@@ -63,7 +59,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '4dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Kit Irrigação por Gotejamento 500 m²',
     description:
       'Sistema eficiente para irrigação localizada, economizando água e energia.',
@@ -80,7 +75,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '5dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Roçadeira Profissional AgroForce 43 cc',
     description:
       'Potência para limpeza e manutenção em áreas agrícolas e rurais.',
@@ -97,7 +91,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '6dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Bebedouro Automático para Bovinos 70 L',
     description:
       'Estrutura resistente com capacidade para manter água limpa e estável.',
@@ -113,7 +106,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '7dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Sensor de Umidade do Solo AgroSense',
     description:
       'Monitora a umidade do solo em tempo real para irrigação inteligente.',
@@ -129,7 +121,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 1,
   },
   {
-    catalogId: '8dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Bomba d’Água Solar 1,5 CV para Irrigação',
     description:
       'Solução sustentável para irrigação com autonomia energética solar.',
@@ -146,7 +137,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '9dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Sal Mineral Proteinado Premium 25 kg',
     description:
       'Complemento nutricional para otimizar o desempenho e saúde do rebanho.',
@@ -163,7 +153,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '10dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Tesoura de Poda Profissional Inox',
     description:
       'Corte preciso e durabilidade para podas de plantas e árvores.',
@@ -180,7 +169,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '11dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'Fertilizante Granulado NPK 20-05-20 25 kg',
     description:
       'Fertilizante equilibrado para alta produtividade em diversas culturas.',
@@ -196,7 +184,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: '12dsoifjasdf-1234-5678-90ab-cdefghijklmn',
     title: 'GPS Agrícola de Alta Precisão AgroNav',
     description:
       'Georreferenciamento e navegação para operação agrícola com precisão.',
@@ -212,7 +199,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 2,
   },
   {
-    catalogId: 'agro-013',
     title: 'Drone Agrícola para Mapeamento Aéreo X8',
     description:
       'Mapeamento rápido de lavouras com câmera multiespectral e planejamento automático de voo.',
@@ -228,7 +214,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-014',
     title: 'Monitor de Plantio SafraView 7 polegadas',
     description:
       'Acompanha linha a linha a distribuição de sementes e alerta falhas durante o plantio.',
@@ -244,7 +229,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-015',
     title: 'Leitor Portátil de Índice Vegetativo NDVI',
     description:
       'Identifica variações no vigor das plantas para orientar inspeções e correções localizadas.',
@@ -260,7 +244,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-016',
     title: 'Kit Telemetria para Tanques e Reservatórios',
     description:
       'Monitora nível, consumo e alertas de reservatórios pelo celular, mesmo em áreas remotas.',
@@ -276,7 +259,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-017',
     title: 'Piloto Automático Agrícola AgroPilot Lite',
     description:
       'Auxilia a condução em linhas paralelas e reduz sobreposição em operações de campo.',
@@ -292,7 +274,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-018',
     title: 'Medidor Digital de Compactação do Solo',
     description:
       'Mede a resistência do solo em diferentes profundidades para apoiar o manejo correto.',
@@ -308,7 +289,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-019',
     title: 'Antena GNSS de Precisão Centimétrica',
     description:
       'Receptor robusto para levantamentos, orientação de máquinas e demarcação de áreas.',
@@ -324,7 +304,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-020',
     title: 'Kit de Câmeras para Monitoramento de Máquinas',
     description:
       'Conjunto com câmera traseira e tela para ampliar a segurança na operação agrícola.',
@@ -340,7 +319,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-021',
     title: 'Aspersor de Impacto Metálico 1 polegada',
     description:
       'Aspersor regulável de alta resistência para pastagens, hortas e cultivos extensivos.',
@@ -356,7 +334,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-022',
     title: 'Filtro de Discos para Irrigação 2 polegadas',
     description:
       'Retém partículas e protege emissores, prolongando a vida útil do sistema de irrigação.',
@@ -372,7 +349,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-023',
     title: 'Mangueira Gotejadora Reforçada 1.000 m',
     description:
       'Distribuição uniforme de água com emissores integrados para linhas de cultivo extensas.',
@@ -388,7 +364,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-024',
     title: 'Controlador de Irrigação Wi-Fi 8 Setores',
     description:
       'Programa ciclos e setores pelo aplicativo para uma rotina de irrigação mais eficiente.',
@@ -404,7 +379,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-025',
     title: 'Bomba Submersa Solar 750 W',
     description:
       'Bombeamento autônomo para poços e reservatórios com conjunto de painéis compatível.',
@@ -420,7 +394,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-026',
     title: 'Válvula Solenoide 1,5 polegada 24 V',
     description:
       'Acionamento confiável para automatizar setores de irrigação e reduzir desperdícios.',
@@ -436,7 +409,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-027',
     title: 'Kit de Microaspersão para Pomar 100 Plantas',
     description:
       'Conjunto completo para irrigação localizada de pomares com vazão regulável.',
@@ -452,7 +424,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-028',
     title: 'Medidor Digital de Vazão e Consumo',
     description:
       'Exibe vazão instantânea e volume acumulado para acompanhar o uso de água no campo.',
@@ -468,7 +439,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-029',
     title: 'Cerca Elétrica Solar para Pastagem 30 km',
     description:
       'Eletrificador com alimentação solar, proteção contra surtos e indicador de funcionamento.',
@@ -484,7 +454,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-030',
     title: 'Kit com 100 Brincos de Identificação Bovina',
     description:
       'Brincos numerados, resistentes e de aplicação rápida para controle individual do rebanho.',
@@ -500,7 +469,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-031',
     title: 'Balança Eletrônica Portátil para Bovinos',
     description:
       'Indicador digital com barras de pesagem para acompanhar ganho de peso no manejo.',
@@ -516,7 +484,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-032',
     title: 'Cocho Coberto para Sal Mineral 120 L',
     description:
       'Protege a suplementação da chuva e reduz perdas no fornecimento diário ao rebanho.',
@@ -532,7 +499,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-033',
     title: 'Ordenhadeira Móvel Compacta 1 Conjunto',
     description:
       'Sistema móvel de ordenha com pulsador regulável e recipiente em aço inoxidável.',
@@ -548,7 +514,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-034',
     title: 'Aplicador Universal de Medicamentos 50 ml',
     description:
       'Dosagem ajustável e empunhadura ergonômica para rotinas sanitárias do rebanho.',
@@ -564,7 +529,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-035',
     title: 'Ventilador para Galpão Rural 60 cm',
     description:
       'Alta vazão de ar para melhorar o conforto térmico em instalações de aves e bovinos.',
@@ -580,7 +544,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-036',
     title: 'Bebedouro Automático para Aves 20 Unidades',
     description:
       'Bebedouros pendulares com regulagem de nível para manter água limpa no aviário.',
@@ -596,7 +559,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-037',
     title: 'Sementes de Soja de Alto Potencial 40 kg',
     description:
       'Cultivar de ciclo médio, alto vigor e boa adaptação a diferentes janelas de plantio.',
@@ -612,7 +574,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-038',
     title: 'Fertilizante Organomineral Premium 25 kg',
     description:
       'Combina matéria orgânica e nutrientes minerais para melhorar solo e desenvolvimento.',
@@ -628,7 +589,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-039',
     title: 'Inoculante para Soja e Feijão 5 Doses',
     description:
       'Formulação concentrada para favorecer a fixação biológica de nitrogênio nas sementes.',
@@ -644,7 +604,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-040',
     title: 'Adubo Foliar Completo com Micronutrientes 5 L',
     description:
       'Nutrição foliar balanceada para apoiar o desenvolvimento vegetativo e a produtividade.',
@@ -661,7 +620,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-041',
     title: 'Substrato Profissional para Mudas 50 L',
     description:
       'Mistura leve e uniforme com boa retenção de água para bandejas, vasos e viveiros.',
@@ -677,7 +635,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-042',
     title: 'Calcário Dolomítico Filler 25 kg',
     description:
       'Corretivo de alta reatividade para ajuste da acidez e fornecimento de cálcio e magnésio.',
@@ -693,7 +650,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-043',
     title: 'Sementes de Feijão Carioca Selecionadas 20 kg',
     description:
       'Lote selecionado com boa uniformidade, sanidade e potencial produtivo.',
@@ -709,7 +665,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-044',
     title: 'Defensivo Biológico para Lagartas 1 L',
     description:
       'Solução biológica para manejo integrado de lagartas em diferentes culturas.',
@@ -725,7 +680,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-045',
     title: 'Motosserra a Gasolina 45 cc Sabre 18 polegadas',
     description:
       'Motor robusto, sistema antivibração e freio de corrente para trabalhos rurais.',
@@ -741,7 +695,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-046',
     title: 'Pulverizador Costal a Bateria 20 L',
     description:
       'Aplicação contínua com pressão estável, bateria recarregável e lança ajustável.',
@@ -757,7 +710,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-047',
     title: 'Cavadeira Articulada Reforçada 1,5 m',
     description:
       'Lâminas em aço temperado e cabos longos para abertura de covas com menos esforço.',
@@ -773,7 +725,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-048',
     title: 'Enxada Forjada com Cabo de Madeira 150 cm',
     description:
       'Ferramenta balanceada e resistente para capina, preparo de canteiros e manejo do solo.',
@@ -789,7 +740,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-049',
     title: 'Caixa de Ferramentas Rurais com 72 Peças',
     description:
       'Seleção de chaves, soquetes e alicates para manutenção diária de máquinas e estruturas.',
@@ -805,7 +755,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-050',
     title: 'Lavadora de Alta Pressão Profissional 2200 W',
     description:
       'Limpeza intensa de equipamentos, pisos e instalações com regulagem de pressão.',
@@ -821,7 +770,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-051',
     title: 'Furadeira de Impacto sem Fio 20 V',
     description:
       'Motor sem escovas, duas baterias e mandril rápido para manutenções no campo.',
@@ -837,7 +785,6 @@ export const SEED_PRODUCTS: FrontProduct[] = [
     reviewCount: 0,
   },
   {
-    catalogId: 'agro-052',
     title: 'Carretel Retrátil com Mangueira 30 m',
     description:
       'Recolhimento automático e suporte giratório para organizar lavagem e irrigação leve.',

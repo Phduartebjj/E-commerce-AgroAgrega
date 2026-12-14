@@ -1,13 +1,9 @@
 import { z } from 'zod';
+import { productIdParamSchema } from '../../products/dto/list-products.dto.js';
 import { PAYMENT_METHODS } from '../schemas/order.schema.js';
 
 const orderItemInputSchema = z.strictObject({
-  productId: z
-    .string()
-    .trim()
-    .min(3)
-    .max(80)
-    .regex(/^[a-zA-Z0-9-]+$/, 'Identificador do produto inválido'),
+  productId: productIdParamSchema,
 
   quantity: z.number().int().min(1).max(99),
 });

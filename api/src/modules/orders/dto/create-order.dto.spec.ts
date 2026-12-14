@@ -3,7 +3,7 @@ import { createOrderSchema } from './create-order.dto.js';
 const validOrder = {
   items: [
     {
-      productId: '1dsoifjasdf-1234-5678-90ab-cdefghijklmn',
+      productId: '665f1a2b3c4d5e6f7a8b9c0d',
       quantity: 2,
     },
   ],
@@ -31,13 +31,13 @@ describe('createOrderSchema', () => {
     expect(result.shippingAddress.state).toBe('RJ');
   });
 
-  it('aceita identificadores adicionais do catálogo', () => {
+  it('rejeita identificadores legados que não sejam ObjectId', () => {
     const result = createOrderSchema.safeParse({
       ...validOrder,
       items: [{ productId: 'agro-013', quantity: 1 }],
     });
 
-    expect(result.success).toBe(true);
+    expect(result.success).toBe(false);
   });
 
   it('rejeita pedido sem itens', () => {
@@ -54,7 +54,7 @@ describe('createOrderSchema', () => {
       expect(
         createOrderSchema.safeParse({
           ...validOrder,
-          items: [{ productId: 'agro-013', quantity }],
+          items: [{ productId: '665f1a2b3c4d5e6f7a8b9c0d', quantity }],
         }).success,
       ).toBe(false);
     }
@@ -65,8 +65,8 @@ describe('createOrderSchema', () => {
       createOrderSchema.safeParse({
         ...validOrder,
         items: [
-          { productId: 'agro-013', quantity: 1 },
-          { productId: 'agro-013', quantity: 2 },
+          { productId: '665f1a2b3c4d5e6f7a8b9c0d', quantity: 1 },
+          { productId: '665f1a2b3c4d5e6f7a8b9c0d', quantity: 2 },
         ],
       }).success,
     ).toBe(false);
@@ -77,7 +77,7 @@ describe('createOrderSchema', () => {
       ...validOrder,
       items: [
         {
-          productId: 'agro-013',
+          productId: '665f1a2b3c4d5e6f7a8b9c0d',
           quantity: 2,
           unitPriceCents: 1,
         },

@@ -5,7 +5,6 @@ import { toProductDocument } from './product.mapper.js';
 const sellerId = new Types.ObjectId();
 
 const frontProduct: FrontProduct = {
-  catalogId: '2dsoifjasdf-1234-5678-90ab-cdefghijklmn',
   title: 'Sementes de milho híbrido SafraMax 5 kg',
   description:
     'Semente de alta produtividade com vigor e uniformidade no plantio.',
@@ -18,11 +17,7 @@ const frontProduct: FrontProduct = {
 };
 
 describe('toProductDocument', () => {
-  it('preserva o identificador do catálogo', () => {
-    const doc = toProductDocument(frontProduct, sellerId);
 
-    expect(doc.catalogId).toBe(frontProduct.catalogId);
-  });
 
   it('converte o preço de reais para centavos inteiros', () => {
     const doc = toProductDocument({ ...frontProduct, price: 269.9 }, sellerId);
