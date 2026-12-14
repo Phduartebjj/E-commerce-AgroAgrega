@@ -17,7 +17,9 @@ export interface ProductModel {
   rating: number;
   reviews?: ReviewModel[];
   weeklySales?: number;
-  brand?: BrandOption;
+  reviewCount?: number;
+  stock?: number;
+  brand?: string;
   flashOffer?: boolean;
   flashOfferDiscount?: number;
   flashOfferDate?: string;

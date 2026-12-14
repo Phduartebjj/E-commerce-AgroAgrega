@@ -73,14 +73,20 @@ describe('Checkout', () => {
     vi.spyOn(component.router, 'navigate').mockResolvedValue(true);
     const cart = TestBed.inject(Cart);
     const orders = TestBed.inject(OrderService);
-    TestBed.inject(Auth).register('Pessoa Teste', 'checkout@example.test', 'Teste123!');
+    const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))
+      .replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+    TestBed.inject(Auth).setApiSession(`header.${payload}.signature`, {
+      id: 'checkout-user', name: 'Pessoa Teste', email: 'checkout@example.test', role: 'USER', avatarPreset: 'farmer',
+    });
     fixture.detectChanges();
     cart.addCartItem(TestBed.inject(ProductService).getProducts()()[0]);
     const request = vi.spyOn(TestBed.inject(PaymentApiService), 'criarPedidoTeste');
     component.selectPaymentMethod(component.PaymentMethod.CreditCard);
-    component.checkoutForm.patchValue({ fullName: 'Pessoa Teste', cep: '01310100', cellPhone: '11988887777',
+    component.checkoutForm.patchValue({
+      fullName: 'Pessoa Teste', cep: '01310100', cellPhone: '11988887777',
       address: 'Avenida Paulista', number: '100', neighborhood: 'Bela Vista', city: 'São Paulo', state: 'SP',
-      cardNumber: '4111111111111111', cardName: 'PESSOA TESTE', cardExpiration: '12/35', cardCvv: '123', cardCpf: '52998224725', installments: 2 });
+      cardNumber: '4111111111111111', cardName: 'PESSOA TESTE', cardExpiration: '12/35', cardCvv: '123', cardCpf: '52998224725', installments: 2
+    });
     expect(component.checkoutForm.valid).toBe(true);
     component.finishOrder();
     expect(request).not.toHaveBeenCalled();
