@@ -150,7 +150,7 @@ describe('ProductsService', () => {
       expect(filterArg.category).toBe('Irrigação');
       expect(filterArg.brand).toEqual({ $in: ['AgroSense', 'SafraMax'] });
       expect(filterArg.priceCents).toEqual({ $gte: 1000, $lte: 9000 });
-      expect(filterArg.$or).toHaveLength(4);
+      expect(filterArg.$text).toEqual({ $search: 'sensor (pro)' });
       expect(sort).toHaveBeenCalledWith({ priceCents: 1, _id: 1 });
       expect(skip).toHaveBeenCalledWith(10);
       expect(limit).toHaveBeenCalledWith(5);
