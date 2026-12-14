@@ -30,6 +30,25 @@ export class AuthApiService {
     });
   }
 
+    login(email: string, password: string): Observable<ApiSuccessResponse<AuthSessionData>> {
+    return this.http.post<ApiSuccessResponse<AuthSessionData>>(`${this.apiUrl}/login`, {
+      email,
+      password,
+    });
+  }
+
+  register(
+    name: string,
+    email: string,
+    password: string,
+  ): Observable<ApiSuccessResponse<AuthSessionData>> {
+    return this.http.post<ApiSuccessResponse<AuthSessionData>>(`${this.apiUrl}/register`, {
+      name,
+      email,
+      password,
+    });
+  }
+
   requestPasswordRecovery(email: string): Observable<ApiSuccessResponse<AuthMessageData>> {
     return this.http.post<ApiSuccessResponse<AuthMessageData>>(`${this.apiUrl}/forgot-password`, {
       email,
