@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { Types, type Connection, type Model } from 'mongoose';
@@ -65,6 +66,9 @@ function makeHarness(
     quoteProduct?: Record<string, unknown> | null;
     createOrderError?: Error;
     updateModifiedCounts?: number[];
+    orders?: Record<string, unknown>[];
+    order?: Record<string, unknown> | null;
+    updatedOrder?: Record<string, unknown> | null;
   } = {},
 ) {
   const product = {
@@ -127,6 +131,26 @@ function makeHarness(
     exec: updateExec,
   };
 
+  const orderFindExec = vi.fn().mockResolvedValue(options.orders ?? []);
+  const orderFindQuery = {
+    sort: vi.fn().mockReturnThis(),
+    exec: orderFindExec,
+  };
+
+  const orderFindOneExec = vi.fn().mockResolvedValue(options.order ?? null);
+  const orderFindOneQuery = {
+    session: vi.fn().mockReturnThis(),
+    exec: orderFindOneExec,
+  };
+
+  const orderFindOneAndUpdateExec = vi
+    .fn()
+    .mockResolvedValue(options.updatedOrder ?? null);
+  const orderFindOneAndUpdateQuery = {
+    session: vi.fn().mockReturnThis(),
+    exec: orderFindOneAndUpdateExec,
+  };
+
   const orderCreate = vi.fn(
     async (documents: Array<Record<string, unknown>>) => {
       if (options.createOrderError) {
@@ -167,6 +191,9 @@ function makeHarness(
 
   const orderModel = {
     create: orderCreate,
+    find: vi.fn().mockReturnValue(orderFindQuery),
+    findOne: vi.fn().mockReturnValue(orderFindOneQuery),
+    findOneAndUpdate: vi.fn().mockReturnValue(orderFindOneAndUpdateQuery),
   };
 
   const productModel = {
@@ -225,6 +252,12 @@ function makeHarness(
     service,
     orderModel,
     orderCreate,
+    orderFindQuery,
+    orderFindExec,
+    orderFindOneQuery,
+    orderFindOneExec,
+    orderFindOneAndUpdateQuery,
+    orderFindOneAndUpdateExec,
     productModel,
     couponModel,
     userModel,
@@ -567,4 +600,233 @@ describe('OrdersService', () => {
     // A sessão é encerrada mesmo quando ocorre uma falha.
     expect(endSession).toHaveBeenCalledTimes(1);
   });
+
+  describe('consulta e cancelamento de pedidos', () => {
+    it('lista os pedidos do usuário em ordem decrescente de criação', async () => {
+      const orders = [
+        { _id: 'pedido-recente', userId },
+        { _id: 'pedido-antigo', userId },
+      ];
+
+      const { service, orderModel, orderFindQuery } = makeHarness({ orders });
+
+      const result = await service.findMyOrders(userId.toString());
+
+      expect(orderModel.find).toHaveBeenCalledWith({ userId: userId.toString() });
+      expect(orderFindQuery.sort).toHaveBeenCalledWith({ createdAt: -1 });
+      expect(result).toEqual(orders);
+    });
+
+    it('consulta um pedido pelo ID e pelo usuário proprietário', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const order = { _id: orderId, userId, status: 'PENDING' };
+
+      const { service, orderModel } = makeHarness({ order });
+
+      const result = await service.findMyOrderById(
+        userId.toString(),
+        orderId,
+      );
+
+      expect(orderModel.findOne).toHaveBeenCalledWith({
+        _id: orderId,
+        userId: userId.toString(),
+      });
+      expect(result).toEqual(order);
+    });
+
+    it('retorna NotFound quando o pedido não pertence ao usuário ou não existe', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const { service } = makeHarness({ order: null });
+
+      await expect(
+        service.findMyOrderById(userId.toString(), orderId),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('cancela pedido pendente e restaura o estoque na mesma transação', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const pendingOrder = {
+        _id: orderId,
+        userId,
+        status: 'PENDING',
+        items: [
+          {
+            productId: productObjectId,
+            title: 'Sensor de Umidade do Solo',
+            quantity: 2,
+          },
+        ],
+      };
+      const cancelledOrder = {
+        ...pendingOrder,
+        status: 'CANCELLED',
+      };
+
+      const {
+        service,
+        orderModel,
+        orderFindOneQuery,
+        orderFindOneAndUpdateQuery,
+        productModel,
+        updateQuery,
+        updateExec,
+        connection,
+        session,
+        withTransaction,
+        endSession,
+      } = makeHarness({
+        order: pendingOrder,
+        updatedOrder: cancelledOrder,
+      });
+
+      const result = await service.cancelOrder(userId.toString(), orderId);
+
+      expect(orderModel.findOne).toHaveBeenCalledWith({
+        _id: orderId,
+        userId: userId.toString(),
+      });
+      expect(orderFindOneQuery.session).toHaveBeenCalledWith(session);
+
+      expect(orderModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: orderId,
+          userId: userId.toString(),
+          status: 'PENDING',
+        },
+        {
+          $set: { status: 'CANCELLED' },
+        },
+        { new: true },
+      );
+      expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(session);
+
+      expect(productModel.updateOne).toHaveBeenCalledWith(
+        { _id: productObjectId },
+        { $inc: { stock: 2 } },
+      );
+      expect(updateQuery.session).toHaveBeenCalledWith(session);
+      expect(updateExec).toHaveBeenCalledTimes(1);
+
+      expect(connection.startSession).toHaveBeenCalledTimes(1);
+      expect(withTransaction).toHaveBeenCalledWith(expect.any(Function), {
+        readPreference: 'primary',
+        readConcern: { level: 'snapshot' },
+        writeConcern: { w: 'majority' },
+      });
+      expect(result).toEqual(cancelledOrder);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('não restaura estoque quando o pedido não existe', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const {
+        service,
+        orderModel,
+        productModel,
+        abortTransaction,
+        endSession,
+      } = makeHarness({ order: null });
+
+      await expect(
+        service.cancelOrder(userId.toString(), orderId),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(orderModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(productModel.updateOne).not.toHaveBeenCalled();
+      expect(abortTransaction).toHaveBeenCalledTimes(1);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('impede cancelamento de pedido que não esteja pendente', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const order = {
+        _id: orderId,
+        userId,
+        status: 'CONFIRMED',
+        items: [{ productId: productObjectId, title: 'Sensor', quantity: 2 }],
+      };
+
+      const {
+        service,
+        orderModel,
+        productModel,
+        abortTransaction,
+        endSession,
+      } = makeHarness({ order });
+
+      await expect(
+        service.cancelOrder(userId.toString(), orderId),
+      ).rejects.toThrow(ConflictException);
+
+      expect(orderModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(productModel.updateOne).not.toHaveBeenCalled();
+      expect(abortTransaction).toHaveBeenCalledTimes(1);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('impede reposição duplicada quando a atualização concorrente falha', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const order = {
+        _id: orderId,
+        userId,
+        status: 'PENDING',
+        items: [{ productId: productObjectId, title: 'Sensor', quantity: 2 }],
+      };
+
+      const {
+        service,
+        productModel,
+        abortTransaction,
+        endSession,
+      } = makeHarness({
+        order,
+        updatedOrder: null,
+      });
+
+      await expect(
+        service.cancelOrder(userId.toString(), orderId),
+      ).rejects.toThrow(ConflictException);
+
+      expect(productModel.updateOne).not.toHaveBeenCalled();
+      expect(abortTransaction).toHaveBeenCalledTimes(1);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('aborta o cancelamento quando não consegue restaurar o estoque', async () => {
+      const orderId = new Types.ObjectId().toString();
+      const order = {
+        _id: orderId,
+        userId,
+        status: 'PENDING',
+        items: [{ productId: productObjectId, title: 'Sensor', quantity: 2 }],
+      };
+      const cancelledOrder = {
+        ...order,
+        status: 'CANCELLED',
+      };
+
+      const {
+        service,
+        productModel,
+        updateExec,
+        abortTransaction,
+        endSession,
+      } = makeHarness({
+        order,
+        updatedOrder: cancelledOrder,
+        updateModifiedCounts: [0],
+      });
+
+      await expect(
+        service.cancelOrder(userId.toString(), orderId),
+      ).rejects.toThrow(InternalServerErrorException);
+
+      expect(productModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(updateExec).toHaveBeenCalledTimes(1);
+      expect(abortTransaction).toHaveBeenCalledTimes(1);
+      expect(endSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
 });

@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
@@ -13,6 +13,7 @@ import {
   shippingQuoteSchema,
   type ShippingQuoteDto,
 } from './dto/shipping-quote.dto.js';
+import { orderIdParamSchema } from './dto/order-id-param.dto.js';
 import { OrdersService } from './orders.service.js';
 
 @Controller('orders')
@@ -35,5 +36,29 @@ export class OrdersController {
     dto: CreateOrderDto,
   ) {
     return this.ordersService.createOrder(user.sub, dto);
+  }
+
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  findMyOrders(@CurrentUser() user: JwtPayload) {
+    return this.ordersService.findMyOrders(user.sub);
+  }
+
+  @Get(':id')
+  @UseGuards(JwtAuthGuard)
+  findMyOrderById(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ZodValidationPipe(orderIdParamSchema)) id: string,
+  ) {
+    return this.ordersService.findMyOrderById(user.sub, id);
+  }
+
+  @Post(':id/cancel')
+  @UseGuards(JwtAuthGuard)
+  cancelOrder(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', new ZodValidationPipe(orderIdParamSchema)) id: string,
+  ) {
+    return this.ordersService.cancelOrder(user.sub, id);
   }
 }
