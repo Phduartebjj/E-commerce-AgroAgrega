@@ -1,37 +1,33 @@
-  import { Injectable } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { map, Observable } from 'rxjs';
 
-  import { AddressModel } from '@models/address.model';
+import type { ApiSuccessResponse } from '@core/models/api-response.model';
+import { environment } from '../../../../environments/environment';
+import { AddressModel } from '@models/address.model';
 
   @Injectable({
     providedIn: 'root',
   })
   export class AddressService {
-    private readonly addressStorageKey = 'user-addresses';
+    private readonly http = inject(HttpClient);
+    private readonly url = `${environment.apiUrl}/users/me/addresses`;
 
-    private getStorageKey(userId: string): string {
-      return `${this.addressStorageKey}-${userId}`;
+    getAddresses(): Observable<AddressModel[]> {
+      return this.http
+        .get<ApiSuccessResponse<AddressModel[]>>(this.url)
+        .pipe(map(({ data }) => data));
     }
 
-    getAddresses(userId: string): AddressModel[] {
-      if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-        return [];
-      }
-
-      try {
-        const storage = localStorage.getItem(this.getStorageKey(userId));
-        return storage ? (JSON.parse(storage) as AddressModel[]) : [];
-      } catch {
-        return [];
-      }
+    createAddress(address: Omit<AddressModel, 'id'>): Observable<AddressModel> {
+      return this.http
+        .post<ApiSuccessResponse<AddressModel>>(this.url, address)
+        .pipe(map(({ data }) => data));
     }
 
-    saveAddresses(userId: string, addresses: AddressModel[]): void {
-      if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-        return;
-      }
-
-      try {
-        localStorage.setItem(this.getStorageKey(userId), JSON.stringify(addresses));
-      } catch {}
+    updateAddress(id: string, address: Omit<AddressModel, 'id'>): Observable<AddressModel> {
+      return this.http
+        .patch<ApiSuccessResponse<AddressModel>>(`${this.url}/${id}`, address)
+        .pipe(map(({ data }) => data));
     }
   }

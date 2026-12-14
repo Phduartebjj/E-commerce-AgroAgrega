@@ -86,7 +86,13 @@ export class CheckoutComponent {
       return;
     }
 
-    this.savedAddresses = this.addressService.getAddresses(userId);
+    this.addressService.getAddresses().subscribe({
+      next: (addresses) => {
+        this.savedAddresses = addresses;
+        this.changeDetector.markForCheck();
+      },
+      error: () => (this.savedAddresses = []),
+    });
   }
 
   constructor() {

@@ -19,6 +19,7 @@ import {
   type CreateAddressDto,
   type UpdateAddressDto,
 } from './dto/address.dto.js';
+import { updateAvatarSchema, type UpdateAvatarDto } from './dto/avatar.dto.js';
 import { UsersService } from './users.service.js';
 
 const productIdPipe = new ZodValidationPipe(productIdParamSchema);
@@ -27,6 +28,19 @@ const productIdPipe = new ZodValidationPipe(productIdParamSchema);
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  @Get('avatar')
+  getAvatar(@CurrentUser() user: JwtPayload) {
+    return this.usersService.getAvatar(user.sub);
+  }
+
+  @Patch('avatar')
+  updateAvatar(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ZodValidationPipe(updateAvatarSchema)) dto: UpdateAvatarDto,
+  ) {
+    return this.usersService.updateAvatar(user.sub, dto);
+  }
 
   @Get('favorites')
   listFavorites(@CurrentUser() user: JwtPayload) {

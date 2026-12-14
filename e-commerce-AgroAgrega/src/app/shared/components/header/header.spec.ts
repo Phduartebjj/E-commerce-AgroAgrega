@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -5,6 +7,7 @@ import { provideRouter, Router } from '@angular/router';
 import { Auth } from '@core/services/auth/auth.service';
 import { Cart } from '@core/services/cart/cart.service';
 import { FavoritesService } from '@core/services/favorites/favorites.service';
+import { AvatarService } from '@core/services/avatar/avatar.service';
 import { ProductModel } from '@models/product';
 import { Header } from './header';
 
@@ -19,9 +22,18 @@ describe('Header', () => {
       imports: [Header],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: FavoritesService,
           useValue: { count: () => 0, favorites: signal([]), reload: reloadFavorites },
+        },
+        {
+          provide: AvatarService,
+          useValue: {
+            selectedAvatar: () => ({ id: 'farmer', image: 'assets/images/avatars/farmer.png' }),
+            customPhoto: signal<string | null>(null),
+          },
         },
         {
           provide: Auth,

@@ -1,7 +1,10 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { vi } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 
 import { AddressService } from '@core/services/address/address.service';
 import { Auth } from '@core/services/auth/auth.service';
@@ -14,6 +17,7 @@ import { MinhaConta } from './minha-conta';
 describe('MinhaConta', () => {
   let component: MinhaConta;
   let fixture: ComponentFixture<MinhaConta>;
+  let http: HttpTestingController;
 
   beforeEach(async () => {
     localStorage.clear();
@@ -21,6 +25,8 @@ describe('MinhaConta', () => {
       imports: [MinhaConta],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: Auth,
           useValue: {
@@ -42,8 +48,9 @@ describe('MinhaConta', () => {
         {
           provide: AddressService,
           useValue: {
-            getAddresses: () => [],
-            saveAddresses: () => undefined,
+            getAddresses: () => of([]),
+            createAddress: () => of({}),
+            updateAddress: () => of({}),
           },
         },
         {
@@ -57,6 +64,7 @@ describe('MinhaConta', () => {
 
     fixture = TestBed.createComponent(MinhaConta);
     component = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
     await fixture.whenStable();
   });
 
@@ -70,6 +78,10 @@ describe('MinhaConta', () => {
     expect(host.querySelectorAll('.avatar-options img.avatar-art')).toHaveLength(12);
     const option = host.querySelector('[data-avatar="confident"]')!.closest('button')!;
     option.click();
+    http.expectOne((request) => request.url.endsWith('/users/me/avatar')).flush({
+      success: true,
+      data: { avatarPreset: 'confident' },
+    });
     await fixture.whenStable();
     expect(option.getAttribute('aria-pressed')).toBe('true');
     expect(host.querySelector('.profile-avatar--current img')?.getAttribute('src')).toBe(
@@ -88,6 +100,10 @@ describe('MinhaConta', () => {
 
   it('should keep the current avatar and show feedback for an invalid photo', async () => {
     component.selectAvatar('sunglasses');
+    http.expectOne((request) => request.url.endsWith('/users/me/avatar')).flush({
+      success: true,
+      data: { avatarPreset: 'sunglasses' },
+    });
     const input = document.createElement('input');
     Object.defineProperty(input, 'files', {
       value: [new File(['text'], 'file.txt', { type: 'text/plain' })],

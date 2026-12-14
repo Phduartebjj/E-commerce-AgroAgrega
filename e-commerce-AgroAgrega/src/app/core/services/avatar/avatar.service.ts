@@ -1,7 +1,11 @@
 import { isPlatformBrowser } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { computed, effect, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 
 import { Auth } from '@core/services/auth/auth.service';
+import type { ApiSuccessResponse } from '@core/models/api-response.model';
+import { environment } from '../../../../environments/environment';
 
 export interface AvatarOption {
   id: string;
@@ -29,12 +33,14 @@ export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id'];
 @Injectable({ providedIn: 'root' })
 export class AvatarService {
   private readonly auth = inject(Auth);
+  private readonly http = inject(HttpClient);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly browser = isPlatformBrowser(this.platformId);
   private readonly defaultAvatar: AvatarId = 'farmer';
   private readonly selectedId = signal<AvatarId>(this.defaultAvatar);
   private readonly photo = signal<string | null>(null);
   private selectionVersion = 0;
+  private readonly url = `${environment.apiUrl}/users/me/avatar`;
 
   readonly options = AVATAR_OPTIONS;
   readonly customPhoto = this.photo.asReadonly();
@@ -47,8 +53,9 @@ export class AvatarService {
     effect(() => {
       const userId = this.auth.currentUserId();
       this.selectionVersion++;
-      this.selectedId.set(this.readAvatar(userId));
-      this.photo.set(this.readPhoto(userId));
+      this.selectedId.set(this.defaultAvatar);
+      this.photo.set(null);
+      if (userId) this.load();
     });
   }
 
@@ -61,14 +68,17 @@ export class AvatarService {
       return;
     }
 
-    const userId = this.auth.currentUserId() || this.auth.getId();
-    if (this.browser && userId) {
-      localStorage.setItem(this.storageKey(userId), avatarId);
-      localStorage.removeItem(this.photoStorageKey(userId));
-    }
+    const previous = this.selectedId();
+    const previousPhoto = this.photo();
     this.selectionVersion++;
     this.selectedId.set(avatarId);
     this.photo.set(null);
+    this.http.patch(`${this.url}`, { avatarPreset: avatarId, avatarPhoto: null }).subscribe({
+      error: () => {
+        this.selectedId.set(previous);
+        this.photo.set(previousPhoto);
+      },
+    });
   }
 
   async selectPhoto(file: File): Promise<void> {
@@ -91,10 +101,12 @@ export class AvatarService {
       return;
     }
     try {
-      localStorage.setItem(this.photoStorageKey(userId), photo);
+      await firstValueFrom(
+        this.http.patch(`${this.url}`, { avatarPhoto: photo }).pipe(),
+      );
     } catch {
       throw new Error(
-        'Não foi possível salvar a foto neste dispositivo. Libere espaço e tente novamente.',
+        'Não foi possível salvar a foto. Tente novamente.',
       );
     }
     this.photo.set(photo);
@@ -135,36 +147,11 @@ export class AvatarService {
     }
   }
 
-  private readPhoto(userId: string | null): string | null {
-    if (!this.browser || !userId) return null;
-    try {
-      const photo = localStorage.getItem(this.photoStorageKey(userId));
-      return photo?.startsWith('data:image/jpeg;base64,') ? photo : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private readAvatar(userId: string | null): AvatarId {
-    if (!this.browser || !userId) {
-      return this.defaultAvatar;
-    }
-
-    try {
-      const storedAvatar = localStorage.getItem(this.storageKey(userId)) as AvatarId | null;
-      return storedAvatar && this.options.some((avatar) => avatar.id === storedAvatar)
-        ? storedAvatar
-        : this.defaultAvatar;
-    } catch {
-      return this.defaultAvatar;
-    }
-  }
-
-  private storageKey(userId: string): string {
-    return `agroagrega-avatar-${userId}`;
-  }
-
-  private photoStorageKey(userId: string): string {
-    return `agroagrega-avatar-photo-${userId}`;
+  private load(): void {
+    this.http.get<ApiSuccessResponse<{ avatarPreset: AvatarId; avatarPhoto?: string }>>(this.url)
+      .subscribe(({ data }) => {
+        this.selectedId.set(this.options.some((item) => item.id === data.avatarPreset) ? data.avatarPreset : this.defaultAvatar);
+        this.photo.set(data.avatarPhoto?.startsWith('data:image/jpeg;base64,') ? data.avatarPhoto : null);
+      });
   }
 }

@@ -70,7 +70,13 @@ export class MinhaConta {
       return;
     }
 
-    this.userAddresses = this.addressService.getAddresses(userId);
+    this.addressService.getAddresses().subscribe({
+      next: (addresses) => {
+        this.userAddresses = addresses;
+        this.changeDetector.markForCheck();
+      },
+      error: () => this.profileError.set('Não foi possível carregar seus endereços.'),
+    });
   }
 
   getErrorMessage(control: AbstractControl): string {
@@ -214,13 +220,7 @@ export class MinhaConta {
       this.addressForm.markAllAsTouched();
       return;
     }
-    const id =
-      this.editingAddressIndex === null
-        ? crypto.randomUUID()
-        : this.userAddresses[this.editingAddressIndex].id;
-
-    const address: AddressModel = {
-      id,
+    const address: Omit<AddressModel, 'id'> = {
       fullName: this.addressForm.controls.fullName.value.trim(),
       cep: this.addressForm.controls.cep.value
         .replace(/\D/g, '')
@@ -234,22 +234,18 @@ export class MinhaConta {
       referencePoint: this.addressForm.controls.referencePoint.value.trim(),
     };
 
-    if (this.editingAddressIndex === null) {
-      this.userAddresses = [...this.userAddresses, address];
-    } else {
-      const nextAddresses = [...this.userAddresses];
-      nextAddresses[this.editingAddressIndex] = address;
-      this.userAddresses = nextAddresses;
-    }
-
-    const userId = this.auth.getId();
-
-    if (!userId) {
-      return;
-    }
-
-    this.addressService.saveAddresses(userId, this.userAddresses);
-    this.cancelAddressEdit();
+    const request = this.editingAddressIndex === null
+      ? this.addressService.createAddress(address)
+      : this.addressService.updateAddress(this.userAddresses[this.editingAddressIndex].id, address);
+    request.subscribe({
+      next: (saved) => {
+        this.userAddresses = this.editingAddressIndex === null
+          ? [...this.userAddresses, saved]
+          : this.userAddresses.map((item, index) => index === this.editingAddressIndex ? saved : item);
+        this.cancelAddressEdit();
+      },
+      error: () => this.profileError.set('Não foi possível salvar o endereço.'),
+    });
   }
 
   logout(): void {

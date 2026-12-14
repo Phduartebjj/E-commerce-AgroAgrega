@@ -12,6 +12,7 @@ import {
   type LeanProduct,
 } from '../products/products.service.js';
 import type { CreateAddressDto, UpdateAddressDto } from './dto/address.dto.js';
+import type { UpdateAvatarDto } from './dto/avatar.dto.js';
 import { Address, User } from './schemas/user.schema.js';
 
 const MAX_ADDRESSES = 5;
@@ -30,6 +31,11 @@ export interface AddressResponse {
   referencePoint?: string;
 }
 
+export interface AvatarResponse {
+  avatarPreset: string;
+  avatarPhoto?: string;
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -37,6 +43,21 @@ export class UsersService {
     private readonly userModel: Model<User>,
     private readonly productsService: ProductsService,
   ) {}
+
+  async getAvatar(userId: string): Promise<AvatarResponse> {
+    this.validateId(userId);
+    const user = await this.userModel.findById(userId).select('avatarPreset avatarPhoto').lean().exec();
+    if (!user) throw new NotFoundException('Usuário não encontrado.');
+    return { avatarPreset: user.avatarPreset, ...(user.avatarPhoto ? { avatarPhoto: user.avatarPhoto } : {}) };
+  }
+
+  async updateAvatar(userId: string, avatar: UpdateAvatarDto): Promise<AvatarResponse> {
+    this.validateId(userId);
+    const user = await this.userModel.findByIdAndUpdate(userId, { $set: avatar }, { new: true, runValidators: true })
+      .select('avatarPreset avatarPhoto').lean().exec();
+    if (!user) throw new NotFoundException('Usuário não encontrado.');
+    return { avatarPreset: user.avatarPreset, ...(user.avatarPhoto ? { avatarPhoto: user.avatarPhoto } : {}) };
+  }
 
   async listFavorites(userId: string) {
     this.validateId(userId);
