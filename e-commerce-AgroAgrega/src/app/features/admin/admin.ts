@@ -53,6 +53,7 @@ export class AdminComponent implements OnInit {
 
   productApiLoading = signal<boolean>(false);
   productApiError = signal<string>('');
+  adminProducts = signal<ProductModel[]>([]);
 
   storeName = signal<string>('AgroAgrega');
   storeEmail = signal<string>('contato@agroagrega.com.br');
@@ -193,6 +194,26 @@ export class AdminComponent implements OnInit {
     this.activeTab.set(tab);
     this.searchTerm.set('');
     this.selectedStatus.set('all');
+    if (tab === 'products') {
+      this.loadAdminProducts();
+    }
+  }
+
+  private loadAdminProducts(): void {
+    this.productApiLoading.set(true);
+    this.productApiError.set('');
+    this.productService.getCatalogApi().subscribe({
+      next: (products) => {
+        this.adminProducts.set(products);
+        this.productApiLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.productApiLoading.set(false);
+        this.productApiError.set(
+          error instanceof Error ? error.message : 'Erro ao carregar produtos.',
+        );
+      },
+    });
   }
 
   onStatusFilterChange(status: 'all' | OrderStatus): void {
@@ -245,6 +266,7 @@ export class AdminComponent implements OnInit {
         this.productApiLoading.set(false);
         if (product) {
           this.clearProductForm();
+          this.adminProducts.update((products) => [product, ...products]);
         }
       });
   }
@@ -289,6 +311,9 @@ export class AdminComponent implements OnInit {
         this.productApiLoading.set(false);
         if (product) {
           this.clearProductForm();
+          this.adminProducts.update((products) =>
+            products.map((p) => (p.id === product.id ? product : p)),
+          );
         }
       });
   }
@@ -312,6 +337,9 @@ export class AdminComponent implements OnInit {
           this.productApiLoading.set(false);
           if (result) {
             if (this.editingProductId() === productId) this.clearProductForm();
+            this.adminProducts.update((products) =>
+              products.filter((p) => p.id !== productId),
+            );
           }
         });
     }

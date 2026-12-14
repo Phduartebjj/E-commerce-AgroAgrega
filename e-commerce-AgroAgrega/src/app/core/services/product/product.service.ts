@@ -87,6 +87,39 @@ export class ProductService {
     return this.baseProducts().find((product) => product.id === id);
   }
 
+  /**
+   * Lista produtos via API (GET /products). Somente admin.
+   */
+  getCatalogApi(): Observable<ProductModel[]> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return of(this.baseProducts());
+    }
+
+    return this.http
+      .get<ApiSuccessResponse<{ items: ProductApiRecord[] }>>(
+        `${environment.apiUrl}/products`,
+        {
+          params: {
+            sort: 'relevant',
+            page: '1',
+            limit: '100',
+          },
+        },
+      )
+      .pipe(
+        map((response) => {
+          if (response?.success !== true || !response.data) {
+            throw new Error('A API retornou uma resposta inválida.');
+          }
+          return response.data.items.map(mapApiProduct);
+        }),
+        catchError((error: unknown) => {
+          console.warn('Não foi possível carregar produtos da API; usando dados locais.', error);
+          return of(this.baseProducts());
+        }),
+      );
+  }
+
   saveProduct(product: ProductModel): boolean {
     if (!product.title.trim() || !Number.isFinite(product.price) || product.price <= 0 ||
         !this.getProductCategories().includes(product.category)) return false;

@@ -210,20 +210,24 @@
 
         <div class="products-list-panel">
           <h3>Produtos do Catálogo</h3>
-          <div class="products-grid">
-            <div *ngFor="let product of productService.getProducts()()" class="product-card">
-              <div class="product-card-header">
-                <h4>{{ product.title }}</h4>
-                <span class="product-category">{{ product.category }}</span>
-              </div>
-              <p class="product-price">{{ product.price | currency: 'BRL' }}</p>
-              <p class="product-description">{{ product.description }}</p>
-              <div class="product-actions">
-                <button class="btn-icon" (click)="editProduct(product)" title="Editar">✏️</button>
-                <button class="btn-icon btn-icon--danger" (click)="deleteProduct(product.id)" title="Deletar">🗑️</button>
+          @if (productApiLoading()) {
+            <p>Carregando produtos...</p>
+          } @else {
+            <div class="products-grid">
+              <div *ngFor="let product of adminProducts()" class="product-card">
+                <div class="product-card-header">
+                  <h4>{{ product.title }}</h4>
+                  <span class="product-category">{{ product.category }}</span>
+                </div>
+                <p class="product-price">{{ product.price | currency: 'BRL' }}</p>
+                <p class="product-description">{{ product.description }}</p>
+                <div class="product-actions">
+                  <button class="btn-icon" (click)="editProduct(product)" title="Editar">✏️</button>
+                  <button class="btn-icon btn-icon--danger" (click)="deleteProduct(product.id)" title="Deletar">🗑️</button>
+                </div>
               </div>
             </div>
-          </div>
+          }
         </div>
       </div>
     </section>
