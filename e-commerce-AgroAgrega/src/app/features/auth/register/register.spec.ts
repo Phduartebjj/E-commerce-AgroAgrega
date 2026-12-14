@@ -57,12 +57,22 @@ describe('Register', () => {
     expect(component.registerError()).toBe('Email Já Cadastrado!');
   });
 
+  it('deve rejeitar senhas com menos de 8 caracteres', () => {
+    component.registerForm.controls.password.setValue('1234567');
+    component.registerForm.controls.passwordConfirmation.setValue('1234567');
+
+    component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
+
+    expect(component.passwordError()).toBe('A senha deve ter pelo menos 8 caracteres.');
+    expect(authMock.register).not.toHaveBeenCalled();
+  });
+
   it('deve sanitizar e registrar dados válidos', () => {
     component.registerForm.setValue({
       name: '  Cliente AgroAgrega  ',
       email: 'CLIENTE@EXAMPLE.COM',
-      password: ' 123456 ',
-      passwordConfirmation: ' 123456 ',
+      password: ' 12345678 ',
+      passwordConfirmation: ' 12345678 ',
       terms: true,
     });
     authMock.register.mockReturnValue({ res: true, message: '' });
@@ -72,7 +82,7 @@ describe('Register', () => {
     expect(authMock.register).toHaveBeenCalledWith(
       'Cliente AgroAgrega',
       'cliente@example.com',
-      '123456',
+      '12345678',
     );
     expect(component.submitted()).toBe(true);
   });
