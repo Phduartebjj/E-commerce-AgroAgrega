@@ -2,6 +2,7 @@ import { Component, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { catchError, of } from 'rxjs';
 import { ProductService } from '@core/services/product/product.service';
 import { OrderService } from '@core/services/order/order.service';
 import { ProductCategory, ProductModel } from '@models/product';
@@ -49,6 +50,10 @@ export class AdminComponent implements OnInit {
   productCategory = signal<string>('Agricultura de Precisão');
   productDescription = signal<string>('');
   editingProductId = signal<string | null>(null);
+
+  productApiLoading = signal<boolean>(false);
+  productApiError = signal<string>('');
+  adminProducts = signal<ProductModel[]>([]);
 
   storeName = signal<string>('AgroAgrega');
   storeEmail = signal<string>('contato@agroagrega.com.br');
@@ -189,6 +194,26 @@ export class AdminComponent implements OnInit {
     this.activeTab.set(tab);
     this.searchTerm.set('');
     this.selectedStatus.set('all');
+    if (tab === 'products') {
+      this.loadAdminProducts();
+    }
+  }
+
+  private loadAdminProducts(): void {
+    this.productApiLoading.set(true);
+    this.productApiError.set('');
+    this.productService.getCatalogApi().subscribe({
+      next: (products) => {
+        this.adminProducts.set(products);
+        this.productApiLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.productApiLoading.set(false);
+        this.productApiError.set(
+          error instanceof Error ? error.message : 'Erro ao carregar produtos.',
+        );
+      },
+    });
   }
 
   onStatusFilterChange(status: 'all' | OrderStatus): void {
@@ -216,13 +241,34 @@ export class AdminComponent implements OnInit {
       alert('Nome e preço obrigatórios!');
       return;
     }
-    const saved = this.productService.saveProduct({
-      id: `local-${crypto.randomUUID()}`, title: this.productName(), price: this.productPrice(),
-      category: this.productCategory() as ProductCategory, description: this.productDescription(),
-      images: ['assets/images/agroagrega-icon.webp'], rating: 0, reviews: [],
-    });
-    if (!saved) return;
-    this.clearProductForm();
+    this.productApiLoading.set(true);
+    this.productApiError.set('');
+    this.productService
+      .createProductApi({
+        title: this.productName(),
+        price: this.productPrice(),
+        category: this.productCategory() as ProductCategory,
+        description: this.productDescription(),
+        images: ['assets/images/agroagrega-icon.webp'],
+        rating: 0,
+        reviews: [],
+      })
+      .pipe(
+        catchError((error: unknown) => {
+          this.productApiLoading.set(false);
+          this.productApiError.set(
+            error instanceof Error ? error.message : 'Erro ao criar produto.',
+          );
+          return of(null);
+        }),
+      )
+      .subscribe((product) => {
+        this.productApiLoading.set(false);
+        if (product) {
+          this.clearProductForm();
+          this.adminProducts.update((products) => [product, ...products]);
+        }
+      });
   }
 
   editProduct(product: ProductModel): void {
@@ -240,17 +286,62 @@ export class AdminComponent implements OnInit {
       return;
     }
 
-    const existing = this.productService.getBaseProductById(this.editingProductId() ?? '');
-    if (!existing) return;
-    if (!this.productService.saveProduct({ ...existing, title: this.productName(), price: this.productPrice(),
-      category: this.productCategory() as ProductCategory, description: this.productDescription() })) return;
-    this.clearProductForm();
+    const id = this.editingProductId();
+    if (!id) return;
+
+    this.productApiLoading.set(true);
+    this.productApiError.set('');
+    this.productService
+      .updateProductApi(id, {
+        title: this.productName(),
+        price: this.productPrice(),
+        category: this.productCategory() as ProductCategory,
+        description: this.productDescription(),
+      })
+      .pipe(
+        catchError((error: unknown) => {
+          this.productApiLoading.set(false);
+          this.productApiError.set(
+            error instanceof Error ? error.message : 'Erro ao atualizar produto.',
+          );
+          return of(null);
+        }),
+      )
+      .subscribe((product) => {
+        this.productApiLoading.set(false);
+        if (product) {
+          this.clearProductForm();
+          this.adminProducts.update((products) =>
+            products.map((p) => (p.id === product.id ? product : p)),
+          );
+        }
+      });
   }
 
   deleteProduct(productId: string): void {
     if (confirm('Tem certeza que deseja deletar este produto?')) {
-      this.productService.deleteProduct(productId);
-      if (this.editingProductId() === productId) this.clearProductForm();
+      this.productApiLoading.set(true);
+      this.productApiError.set('');
+      this.productService
+        .deleteProductApi(productId)
+        .pipe(
+          catchError((error: unknown) => {
+            this.productApiLoading.set(false);
+            this.productApiError.set(
+              error instanceof Error ? error.message : 'Erro ao excluir produto.',
+            );
+            return of(null);
+          }),
+        )
+        .subscribe((result) => {
+          this.productApiLoading.set(false);
+          if (result) {
+            if (this.editingProductId() === productId) this.clearProductForm();
+            this.adminProducts.update((products) =>
+              products.filter((p) => p.id !== productId),
+            );
+          }
+        });
     }
   }
 

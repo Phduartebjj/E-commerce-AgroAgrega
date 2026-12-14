@@ -1,7 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, SortOrder, Types } from 'mongoose';
 import { Product } from './schemas/product.schema.js';
+import type { CreateProductDto } from './dto/create-product.dto.js';
+import type { UpdateProductDto } from './dto/update-product.dto.js';
 import type {
   ListProductsQueryDto,
   ProductSortOption,
@@ -32,6 +37,60 @@ export class ProductsService {
     @InjectModel(Product.name)
     private readonly productModel: Model<Product>,
   ) {}
+
+  /**
+   * Cria um novo produto no catálogo.
+   * O sellerId vem do token do usuário autenticado (ADMIN).
+   */
+  async create(dto: CreateProductDto, sellerId: string) {
+    const saved = await this.productModel.create({
+      ...dto,
+      sellerId: new Types.ObjectId(sellerId),
+    });
+    return toProductResponse(saved.toObject ? saved.toObject() : saved);
+  }
+
+  /**
+   * Atualiza parcialmente um produto existente.
+   * Lança NotFoundException se o produto não existir.
+   */
+  async update(id: string, dto: UpdateProductDto) {
+    const updated = await this.productModel
+      .findOneAndUpdate({ _id: id }, { $set: dto }, {
+        returnDocument: 'after',
+      })
+      .lean<LeanProduct | null>()
+      .exec();
+
+    if (!updated) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Produto não encontrado.',
+      });
+    }
+
+    return toProductResponse(updated);
+  }
+
+  /**
+   * Desativa um produto (soft delete).
+   * Lança NotFoundException se o produto não existir.
+   */
+  async delete(id: string) {
+    const updated = await this.productModel
+      .findOneAndUpdate({ _id: id }, { $set: { active: false } }, {
+        returnDocument: 'after',
+      })
+      .lean<LeanProduct | null>()
+      .exec();
+
+    if (!updated) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Produto não encontrado.',
+      });
+    }
+  }
 
   /**
    * Lista produtos ativos aplicando filtros, ordenação e paginação.
