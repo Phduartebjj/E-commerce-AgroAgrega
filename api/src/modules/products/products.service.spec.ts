@@ -4,6 +4,8 @@ import {
   listProductsQuerySchema,
   productIdParamSchema,
 } from './dto/list-products.dto.js';
+import type { CreateProductDto } from './dto/create-product.dto.js';
+import type { UpdateProductDto } from './dto/update-product.dto.js';
 import { ProductsService } from './products.service.js';
 import type { Product } from './schemas/product.schema.js';
 
@@ -26,7 +28,11 @@ const fakeDoc = {
   active: true,
 };
 
-function makeService(docs: unknown[] = [fakeDoc], total = docs.length) {
+function makeService(
+  docs: unknown[] = [fakeDoc],
+  total = docs.length,
+  updateExists = true,
+) {
   const execFind = vi.fn().mockResolvedValue(docs);
   const lean = vi.fn().mockReturnValue({ exec: execFind });
   const limit = vi.fn().mockReturnValue({ lean });
@@ -41,14 +47,42 @@ function makeService(docs: unknown[] = [fakeDoc], total = docs.length) {
   const leanFindOne = vi.fn().mockReturnValue({ exec: execFindOne });
   const findOne = vi.fn().mockReturnValue({ lean: leanFindOne });
 
+  const create = vi.fn().mockImplementation((dto) =>
+    Promise.resolve({ ...dto, _id: objectId, __v: 0 }),
+  );
+
+  const execUpdate = vi.fn().mockResolvedValue(updateExists ? fakeDoc : null);
+  const leanUpdate = vi.fn().mockReturnValue({ exec: execUpdate });
+  const findOneAndUpdate = vi.fn().mockReturnValue({ lean: leanUpdate });
+
+  const execDelete = vi.fn().mockResolvedValue({
+    deletedCount: updateExists ? 1 : 0,
+  });
+  const deleteOne = vi.fn().mockReturnValue({ exec: execDelete });
+
   const model = {
     find,
     countDocuments,
     findOne,
+    create,
+    findOneAndUpdate,
+    deleteOne,
   };
 
   const service = new ProductsService(model as unknown as Model<Product>);
-  return { service, model, find, sort, skip, limit, countDocuments, findOne };
+  return {
+    service,
+    model,
+    find,
+    sort,
+    skip,
+    limit,
+    countDocuments,
+    findOne,
+    create,
+    findOneAndUpdate,
+    deleteOne,
+  };
 }
 
 describe('listProductsQuerySchema', () => {
@@ -176,6 +210,86 @@ describe('ProductsService', () => {
 
       await expect(
         service.findById('665f1a2b3c4d5e6f7a8b9c0d'),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('create', () => {
+    it('cria um produto com sellerId do token e mapeia _id para id', async () => {
+      const { service, create } = makeService([fakeDoc]);
+
+      const dto = {
+        title: 'Novo Produto',
+        description: 'Descrição do novo produto de teste.',
+        priceCents: 4990,
+        category: 'Insumos',
+        originCep: '20211060',
+        stock: 10,
+      } as CreateProductDto;
+
+      const product = await service.create(
+        dto,
+        '665f1a2b3c4d5e6f7a8b9c0d',
+      );
+
+      expect(create).toHaveBeenCalledWith({
+        ...dto,
+        sellerId: expect.any(Types.ObjectId),
+      });
+      expect(product.id).toBe('665f1a2b3c4d5e6f7a8b9c0d');
+      expect(product.title).toBe('Novo Produto');
+      expect(product.priceCents).toBe(4990);
+      expect(product).not.toHaveProperty('_id');
+    });
+  });
+
+  describe('update', () => {
+    it('atualiza um produto existente e retorna os dados mapeados', async () => {
+      const { service, findOneAndUpdate } = makeService([fakeDoc], 1, true);
+
+      const dto = { priceCents: 5990 } as UpdateProductDto;
+
+      const product = await service.update(
+        '665f1a2b3c4d5e6f7a8b9c0d',
+        dto,
+      );
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: '665f1a2b3c4d5e6f7a8b9c0d' },
+        { $set: dto },
+        { returnDocument: 'after' },
+      );
+      expect(product.id).toBe('665f1a2b3c4d5e6f7a8b9c0d');
+      expect(product.priceCents).toBe(289990);
+    });
+
+    it('lança NotFoundException quando o produto não existe', async () => {
+      const { service } = makeService([], 0, false);
+
+      await expect(
+        service.update('665f1a2b3c4d5e6f7a8b9c0d', { priceCents: 5990 }),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('delete', () => {
+    it('desativa um produto existente (soft delete)', async () => {
+      const { service, findOneAndUpdate } = makeService([fakeDoc], 1, true);
+
+      await service.delete('665f1a2b3c4d5e6f7a8b9c0d');
+
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: '665f1a2b3c4d5e6f7a8b9c0d' },
+        { $set: { active: false } },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('lança NotFoundException quando o produto não existe', async () => {
+      const { service } = makeService([], 0, false);
+
+      await expect(
+        service.delete('665f1a2b3c4d5e6f7a8b9c0d'),
       ).rejects.toThrow(NotFoundException);
     });
   });
