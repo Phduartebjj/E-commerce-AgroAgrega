@@ -228,6 +228,10 @@ textarea:focus-visible {
   font-size: 0.95em;
   font-weight: 600;
 }
+.presentation-hint {
+  right: auto;
+  left: 1.1em;
+}
 .zoom-hint .icon {
   width: 1.3em;
   height: 1.3em;
@@ -1196,6 +1200,10 @@ h2 {
     bottom: 8px;
     right: 8px;
     padding: 6px 8px;
+  }
+  .presentation-hint {
+    right: auto;
+    left: 8px;
   }
   .trust-strip {
     grid-template-columns: repeat(2, 1fr);
