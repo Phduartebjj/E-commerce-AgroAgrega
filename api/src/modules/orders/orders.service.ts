@@ -13,12 +13,10 @@ import {
   type Model,
   Types,
 } from 'mongoose';
-
 import { CepLookupService } from '../../common/services/cep-lookup.service.js';
 import { User } from '../users/schemas/user.schema.js';
 import { Product } from '../products/schemas/product.schema.js';
 import { Coupon } from '../coupons/schemas/coupon.schema.js';
-
 import { Order, type PaymentMethod } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
 import { ShippingCalculatorService } from './services/shipping-calculator.service.js';
