@@ -19,6 +19,7 @@ import { Product } from '../products/schemas/product.schema.js';
 import { Coupon } from '../coupons/schemas/coupon.schema.js';
 import { Order, type PaymentMethod } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
+import type { ShippingQuoteDto } from './dto/shipping-quote.dto.js';
 import { ShippingCalculatorService } from './services/shipping-calculator.service.js';
 
 function saoPauloDateKey(date: Date): string {
@@ -56,6 +57,48 @@ export class OrdersService {
     @InjectConnection()
     private readonly connection: Connection,
   ) {}
+
+  async quoteShipping(dto: ShippingQuoteDto) {
+    const product = await this.productModel
+      .findOne({
+        _id: dto.productId,
+        active: true,
+      })
+      .exec();
+
+    if (!product) {
+      throw new NotFoundException({
+        code: 'NOT_FOUND',
+        message: 'Produto não encontrado ou indisponível.',
+      });
+    }
+
+    const destination = await this.cepLookupService.findByCep(
+      dto.destinationCep,
+    );
+
+    const options = this.shippingCalculator.calculateShippingOptions(
+      {
+        title: product.title,
+        category: product.category,
+        priceCents: product.priceCents,
+        originCep: product.originCep,
+      },
+      dto.quantity,
+      destination,
+    );
+
+    return {
+      productId: product._id.toString(),
+      quantity: dto.quantity,
+      destinationPostalCode: destination.cep,
+      destinationLabel: `${destination.city} – ${destination.state}`,
+      originPostalCode: product.originCep,
+      simulated: true as const,
+      packageEstimated: true as const,
+      options,
+    };
+  }
 
   async createOrder(userId: string, dto: CreateOrderDto) {
     // A consulta externa acontece antes de abrir a transação.

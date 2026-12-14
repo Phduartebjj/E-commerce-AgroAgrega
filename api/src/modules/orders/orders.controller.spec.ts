@@ -32,6 +32,38 @@ const validOrder = {
   paymentMethod: 'PIX',
 };
 
+const validShippingQuote = {
+  productId: '665f1a2b3c4d5e6f7a8b9c0d',
+  quantity: 2,
+  destinationCep: '21060-903',
+};
+
+const shippingQuoteResult = {
+  productId: validShippingQuote.productId,
+  quantity: 2,
+  destinationPostalCode: '21060903',
+  destinationLabel: 'Rio de Janeiro – RJ',
+  originPostalCode: '20211060',
+  simulated: true,
+  packageEstimated: true,
+  options: [
+    {
+      id: 'economic',
+      carrier: 'AgroAgrega',
+      service: 'Entrega econômica',
+      priceCents: 2187,
+      deliveryDays: { min: 2, max: 4 },
+    },
+    {
+      id: 'express',
+      carrier: 'AgroAgrega',
+      service: 'Entrega expressa',
+      priceCents: 4190,
+      deliveryDays: { min: 1, max: 2 },
+    },
+  ],
+};
+
 const createdOrder = {
   _id: 'order-id-123',
   userId: jwtPayload.sub,
@@ -46,6 +78,7 @@ describe('OrdersController (HTTP)', () => {
 
   const ordersService = {
     createOrder: vi.fn(),
+    quoteShipping: vi.fn(),
   };
 
   const jwtService = {
@@ -75,10 +108,53 @@ describe('OrdersController (HTTP)', () => {
 
     jwtService.verifyAsync.mockResolvedValue(jwtPayload);
     ordersService.createOrder.mockResolvedValue(createdOrder);
+    ordersService.quoteShipping.mockResolvedValue(shippingQuoteResult);
   });
 
   afterAll(async () => {
     await app.close();
+  });
+
+  it('permite cotação pública sem autenticação e normaliza o CEP', async () => {
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/orders/shipping-quote')
+      .send(validShippingQuote)
+      .expect(201);
+
+    expect(ordersService.quoteShipping).toHaveBeenCalledWith({
+      productId: validShippingQuote.productId,
+      quantity: 2,
+      destinationCep: '21060903',
+    });
+
+    expect(jwtService.verifyAsync).not.toHaveBeenCalled();
+
+    expect(response.body).toEqual({
+      success: true,
+      data: shippingQuoteResult,
+    });
+  });
+
+  it.each([
+    [
+      'ObjectId inválido',
+      { ...validShippingQuote, productId: 'agro-013' },
+    ],
+    [
+      'preço enviado pelo cliente',
+      { ...validShippingQuote, priceCents: 1 },
+    ],
+    [
+      'CEP de origem enviado pelo cliente',
+      { ...validShippingQuote, originCep: '20211060' },
+    ],
+  ])('rejeita cotação com %s', async (_description, payload) => {
+    await request(app.getHttpServer())
+      .post('/api/v1/orders/shipping-quote')
+      .send(payload)
+      .expect(400);
+
+    expect(ordersService.quoteShipping).not.toHaveBeenCalled();
   });
 
   it('rejeita requisição sem token de autenticação', async () => {

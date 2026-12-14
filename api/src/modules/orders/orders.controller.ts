@@ -9,11 +9,23 @@ import {
   createOrderSchema,
   type CreateOrderDto,
 } from './dto/create-order.dto.js';
+import {
+  shippingQuoteSchema,
+  type ShippingQuoteDto,
+} from './dto/shipping-quote.dto.js';
 import { OrdersService } from './orders.service.js';
 
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
+
+  @Post('shipping-quote')
+  quoteShipping(
+    @Body(new ZodValidationPipe(shippingQuoteSchema))
+    dto: ShippingQuoteDto,
+  ) {
+    return this.ordersService.quoteShipping(dto);
+  }
 
   @Post()
   @UseGuards(JwtAuthGuard)

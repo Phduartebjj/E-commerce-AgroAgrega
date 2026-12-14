@@ -62,6 +62,7 @@ function makeHarness(
     agroPlusActive?: boolean;
     coupon?: Record<string, unknown> | null;
     shippingCents?: number;
+    quoteProduct?: Record<string, unknown> | null;
     createOrderError?: Error;
     updateModifiedCounts?: number[];
   } = {},
@@ -79,6 +80,15 @@ function makeHarness(
   };
 
   const products = options.products ?? [product];
+
+  const quoteProduct =
+    options.quoteProduct === undefined ? product : options.quoteProduct;
+
+  const quoteProductExec = vi.fn().mockResolvedValue(quoteProduct);
+
+  const quoteProductQuery = {
+    exec: quoteProductExec,
+  };
 
   const user = {
     _id: userId,
@@ -161,6 +171,7 @@ function makeHarness(
 
   const productModel = {
     find: vi.fn().mockReturnValue(productsQuery),
+    findOne: vi.fn().mockReturnValue(quoteProductQuery),
     updateOne: vi.fn().mockReturnValue(updateQuery),
   };
 
@@ -176,10 +187,28 @@ function makeHarness(
     findByCep: vi.fn().mockResolvedValue(destination),
   };
 
+  const calculatedOptions = [
+    {
+      id: 'economic',
+      carrier: 'AgroAgrega',
+      service: 'Entrega econômica',
+      priceCents: 2187,
+      deliveryDays: { min: 2, max: 4 },
+    },
+    {
+      id: 'express',
+      carrier: 'AgroAgrega',
+      service: 'Entrega expressa',
+      priceCents: 4190,
+      deliveryDays: { min: 1, max: 2 },
+    },
+  ];
+
   const shippingCalculator = {
     calculateEconomicShipping: vi
       .fn()
       .mockReturnValue(options.shippingCents ?? 2000),
+    calculateShippingOptions: vi.fn().mockReturnValue(calculatedOptions),
   };
 
   const service = new OrdersService(
@@ -208,6 +237,8 @@ function makeHarness(
     endSession,
     userQuery,
     productsQuery,
+    quoteProductExec,
+    calculatedOptions,
     couponQuery,
     updateQuery,
     updateExec,
@@ -216,6 +247,79 @@ function makeHarness(
 }
 
 describe('OrdersService', () => {
+  describe('quoteShipping', () => {
+    const quoteDto = {
+      productId: productObjectId.toString(),
+      quantity: 2,
+      destinationCep: '20000000',
+    };
+
+    it('calcula a cotação usando os dados do produto no banco', async () => {
+      const {
+        service,
+        productModel,
+        quoteProductExec,
+        cepLookupService,
+        shippingCalculator,
+        connection,
+        calculatedOptions,
+        product,
+      } = makeHarness();
+
+      const result = await service.quoteShipping(quoteDto);
+
+      expect(productModel.findOne).toHaveBeenCalledWith({
+        _id: quoteDto.productId,
+        active: true,
+      });
+
+      expect(quoteProductExec).toHaveBeenCalledTimes(1);
+
+      expect(cepLookupService.findByCep).toHaveBeenCalledWith(
+        quoteDto.destinationCep,
+      );
+
+      expect(shippingCalculator.calculateShippingOptions).toHaveBeenCalledWith(
+        {
+          title: product.title,
+          category: product.category,
+          priceCents: product.priceCents,
+          originCep: product.originCep,
+        },
+        quoteDto.quantity,
+        destination,
+      );
+
+      expect(result).toEqual({
+        productId: productObjectId.toString(),
+        quantity: 2,
+        destinationPostalCode: '20000000',
+        destinationLabel: 'Rio de Janeiro – RJ',
+        originPostalCode: '20211060',
+        simulated: true,
+        packageEstimated: true,
+        options: calculatedOptions,
+      });
+
+      expect(connection.startSession).not.toHaveBeenCalled();
+    });
+
+    it('rejeita produto inexistente antes de consultar o CEP', async () => {
+      const { service, cepLookupService, shippingCalculator, orderModel } =
+        makeHarness({ quoteProduct: null });
+
+      await expect(service.quoteShipping(quoteDto)).rejects.toThrow(
+        NotFoundException,
+      );
+
+      expect(cepLookupService.findByCep).not.toHaveBeenCalled();
+      expect(
+        shippingCalculator.calculateShippingOptions,
+      ).not.toHaveBeenCalled();
+      expect(orderModel.create).not.toHaveBeenCalled();
+    });
+  });
+
   it('cria pedido usando preço do banco e recalcula o desconto Pix', async () => {
     const {
       service,
