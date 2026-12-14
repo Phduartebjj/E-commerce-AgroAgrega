@@ -99,6 +99,10 @@ function mapApiProduct(product: ProductApiRecord): ProductModel {
     rating: product.rating,
     reviewCount: product.reviewCount,
     weeklySales: product.weeklySales,
+    reviews: product.reviews,
+    flashOffer: Boolean(product.flashOffer),
+    flashOfferDiscount: product.flashOffer?.discountPercent,
+    flashOfferDate: product.flashOffer?.endsAt.slice(0, 10),
   };
 }
 
