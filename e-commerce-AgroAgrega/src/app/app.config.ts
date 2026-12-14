@@ -20,7 +20,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideHttpClient(withFetch(), withInterceptors([authInterceptor, networkErrorInterceptor])),
 
-    { provide: PAYMENT_API_URL, useValue: `${environment.apiUrl}/payments` },
+    { provide: PAYMENT_API_URL, useValue: environment.paymentApiUrl },
 
     provideRouter(
       routes,

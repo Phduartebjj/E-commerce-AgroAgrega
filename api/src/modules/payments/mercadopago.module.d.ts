@@ -14,13 +14,16 @@ declare module 'mercadopago' {
           currency_id: string;
         }>;
         external_reference: string;
-        notification_url: string;
+        back_urls: {
+          success: string;
+          failure: string;
+          pending: string;
+        };
       };
+      requestOptions: { idempotencyKey: string };
     }): Promise<{
-      id: string;
-      status: string;
-      init_point: string;
-      transaction_amount: number;
+      id?: string;
+      init_point?: string;
     }>;
   }
 }

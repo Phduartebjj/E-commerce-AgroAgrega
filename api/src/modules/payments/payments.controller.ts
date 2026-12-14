@@ -4,8 +4,10 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
+import type { JwtPayload } from '../../common/interfaces/jwt-payload.interface.js';
 import { PaymentsService } from './payments.service.js';
 import {
   createPaymentSchema,
@@ -19,9 +21,10 @@ export class PaymentsController {
   @Post(':orderId')
   @UseGuards(JwtAuthGuard)
   create(
+    @CurrentUser() user: JwtPayload,
     @Param('orderId', new ZodValidationPipe(createPaymentSchema))
-    dto: CreatePaymentDto,
+    orderId: CreatePaymentDto,
   ) {
-    return this.paymentsService.createPayment(dto);
+    return this.paymentsService.createPayment(orderId, user.sub);
   }
 }

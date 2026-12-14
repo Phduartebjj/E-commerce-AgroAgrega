@@ -2,7 +2,7 @@ import { AddressModel } from './address.model';
 
 export interface OrderModel {
   id: string;
-  mercadoPagoOrderId?: string;
+  mercadoPagoPreferenceId?: string;
   userId: string;
   customerName: string;
   items: OrderItemModel[];
@@ -29,6 +29,7 @@ export enum OrderPaymentMethod {
   DebitCard = 'Cartão de Débito',
   Pix = 'Pix',
   Boleto = 'Boleto',
+  MercadoPago = 'Mercado Pago Checkout Pro',
 }
 
 export interface OrderItemModel {

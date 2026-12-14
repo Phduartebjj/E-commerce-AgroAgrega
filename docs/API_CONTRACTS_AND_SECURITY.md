@@ -158,8 +158,11 @@ O CEP enviado ao criar ou atualizar endereço aceita 8 dígitos, com ou sem híf
 
 | Método | Rota | Observação |
 | :--- | :--- | :--- |
-| POST | `/payments/:orderId` 🔒 | cria o pagamento no Mercado Pago |
-| POST | `/payments/webhook` | só o Mercado Pago chama; assinatura verificada (T35) |
+| POST | `/payments/:orderId` 🔒 | sem body; cria uma preference a partir do pedido autenticado → `{ preferenceId, init_point }` |
+
+Pedidos alheios retornam 404; somente `PENDING` sem preference é elegível. `paymentMethod` usa `MERCADO_PAGO` até o comprador escolher o meio na página do provedor; isso não confirma pagamento. `preferenceId` não é pagamento aprovado; `external_reference` é o ID do pedido. `init_point` inicia o Checkout Pro; `back_urls` apontam a `/orders` e retornos do browser não alteram status. `notification_url` permanece ausente até a T35 expor a API. Para habilitar o front, configure `paymentApiUrl` com `/api/v1/payments` e `MP_ACCESS_TOKEN` no servidor; vazio mantém a demonstração.
+
+T26 e T35 deverão chamar `OrdersService.updateStatus(orderId, nextStatus)`: `PENDING → CONFIRMED/CANCELLED`, `CONFIRMED → SHIPPED/CANCELLED`, `SHIPPED → DELIVERED`; `DELIVERED` e `CANCELLED` são finais. Webhooks repetidos no mesmo estado são idempotentes; cancelamento repõe estoque uma única vez na mesma transação. Pagamentos não replica essa regra.
 
 ### Assistant (T32) - Duarte
 
@@ -185,5 +188,5 @@ O CEP enviado ao criar ou atualizar endereço aceita 8 dígitos, com ou sem híf
 | CORS só para o `FRONTEND_URL` | `main.ts` | T33 |
 | Dono do recurso: filtro por `userId` do token; outra pessoa = 404 | services de orders, cart, users | T35 |
 | CPF e e-mail nunca em resposta pública | serialização | T35 |
-| Webhook do Mercado Pago com assinatura verificada | módulo `payments` | T35 |
+| Webhook do Mercado Pago com assinatura verificada | módulo `payments` | T35 (futuro; ainda não implementado) |
 | Preço, frete e total sempre recalculados no servidor | `OrdersService` | T23 |

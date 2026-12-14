@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { productIdParamSchema } from '../../products/dto/list-products.dto.js';
 
-export const createPaymentSchema = z.object({
-  orderId: productIdParamSchema,
-});
+export const createPaymentSchema = z
+  .string()
+  .regex(/^[0-9a-fA-F]{24}$/, 'ID do pedido inválido');
 
 export type CreatePaymentDto = z.infer<typeof createPaymentSchema>;
