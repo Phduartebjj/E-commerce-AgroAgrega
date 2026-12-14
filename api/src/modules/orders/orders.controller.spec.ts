@@ -19,7 +19,7 @@ const jwtPayload: JwtPayload = {
 };
 
 const validOrder = {
-  items: [{ productId: 'agro-013', quantity: 2 }],
+  items: [{ productId: '665f1a2b3c4d5e6f7a8b9c0d', quantity: 2 }],
   shippingAddress: {
     fullName: 'Maria Silva',
     cep: '20000-000',
@@ -115,7 +115,7 @@ describe('OrdersController (HTTP)', () => {
     expect(ordersService.createOrder).toHaveBeenCalledWith(
       jwtPayload.sub,
       expect.objectContaining({
-        items: [{ productId: 'agro-013', quantity: 2 }],
+        items: [{ productId: '665f1a2b3c4d5e6f7a8b9c0d', quantity: 2 }],
         shippingAddress: expect.objectContaining({
           cep: '20000000',
           state: 'RJ',
