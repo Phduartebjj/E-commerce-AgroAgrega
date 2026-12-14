@@ -299,6 +299,109 @@ export class OrdersService {
     }
   }
 
+  async findMyOrders(userId: string) {
+    return this.orderModel.find({ userId }).sort({ createdAt: -1 }).exec();
+  }
+
+  async findMyOrderById(userId: string, orderId: string) {
+    const order = await this.orderModel
+      .findOne({
+        _id: orderId,
+        userId,
+      })
+      .exec();
+
+    if (!order) {
+      throw new NotFoundException('Pedido não encontrado.');
+    }
+
+    return order;
+  }
+
+  async cancelOrder(userId: string, orderId: string) {
+    const session = await this.connection.startSession();
+
+    try {
+      const cancelledOrder = await session.withTransaction(
+        async () => {
+          const order = await this.orderModel
+            .findOne({
+              _id: orderId,
+              userId,
+            })
+            .session(session)
+            .exec();
+
+          if (!order) {
+            throw new NotFoundException('Pedido não encontrado.');
+          }
+
+          if (order.status !== 'PENDING') {
+            throw new ConflictException(
+              'Somente pedidos pendentes podem ser cancelados.',
+            );
+          }
+
+          // A condição impede que um pedido já cancelado seja processado novamente.
+          const updatedOrder = await this.orderModel
+            .findOneAndUpdate(
+              {
+                _id: orderId,
+                userId,
+                status: 'PENDING',
+              },
+              {
+                $set: { status: 'CANCELLED' },
+              },
+              { new: true },
+            )
+            .session(session)
+            .exec();
+
+          if (!updatedOrder) {
+            throw new ConflictException(
+              'O pedido não está mais disponível para cancelamento.',
+            );
+          }
+
+          // Devolve o estoque reservado durante a criação do pedido.
+          for (const item of order.items) {
+            const result = await this.productModel
+              .updateOne(
+                { _id: item.productId },
+                { $inc: { stock: item.quantity } },
+              )
+              .session(session)
+              .exec();
+
+            if (result.modifiedCount !== 1) {
+              throw new InternalServerErrorException(
+                `Não foi possível restaurar o estoque do produto "${item.title}".`,
+              );
+            }
+          }
+
+          return updatedOrder;
+        },
+        {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        },
+      );
+
+      if (!cancelledOrder) {
+        throw new InternalServerErrorException(
+          'Não foi possível confirmar o cancelamento do pedido.',
+        );
+      }
+
+      return cancelledOrder;
+    } finally {
+      await session.endSession();
+    }
+  }
+
   private async findValidCoupon(
     input: string,
     user: User,
