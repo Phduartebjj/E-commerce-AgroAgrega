@@ -5,9 +5,11 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
 import { ConfigService } from '@nestjs/config';
 import { Env } from './config/env.js';
+import helmet from 'helmet';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.use(helmet())
   const config = app.get(ConfigService<Env, true>);
   app.enableCors({
     origin: config.get('FRONTEND_URL', { infer: true }),
