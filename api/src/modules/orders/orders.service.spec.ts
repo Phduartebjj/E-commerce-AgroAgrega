@@ -646,6 +646,7 @@ describe('OrdersService', () => {
         });
         expect(orderFindQuery.skip).toHaveBeenCalledWith(20);
         expect(orderFindQuery.limit).toHaveBeenCalledWith(10);
+
         expect(orderCountDocuments).toHaveBeenCalledWith({
           status: 'CONFIRMED',
         });
@@ -684,6 +685,196 @@ describe('OrdersService', () => {
           page: 1,
           limit: 20,
         });
+      });
+    });
+
+    describe('updateStatus', () => {
+      it.each([
+        ['PENDING', 'CONFIRMED'],
+        ['PENDING', 'CANCELLED'],
+        ['CONFIRMED', 'SHIPPED'],
+        ['SHIPPED', 'DELIVERED'],
+      ] as const)(
+        'permite a transição %s → %s',
+        async (currentStatus, nextStatus) => {
+          const orderId = new Types.ObjectId().toString();
+          const order = {
+            _id: orderId,
+            userId,
+            status: currentStatus,
+            items: [],
+          };
+          const updatedOrder = {
+            ...order,
+            status: nextStatus,
+          };
+
+          const {
+            service,
+            orderModel,
+            orderFindOneQuery,
+            orderFindOneAndUpdateQuery,
+            connection,
+            session,
+            endSession,
+          } = makeHarness({ order, updatedOrder });
+
+          const result = await service.updateStatus(orderId, nextStatus);
+
+          expect(orderModel.findOne).toHaveBeenCalledWith({
+            _id: orderId,
+          });
+          expect(orderFindOneQuery.session).toHaveBeenCalledWith(session);
+          expect(orderModel.findOneAndUpdate).toHaveBeenCalledWith(
+            { _id: orderId, status: currentStatus },
+            { $set: { status: nextStatus } },
+            { new: true },
+          );
+          expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(session);
+          expect(connection.startSession).toHaveBeenCalledTimes(1);
+          expect(result).toEqual(updatedOrder);
+          expect(endSession).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it.each([
+        ['PENDING', 'SHIPPED'],
+        ['CONFIRMED', 'DELIVERED'],
+        ['SHIPPED', 'CANCELLED'],
+        ['DELIVERED', 'CANCELLED'],
+        ['CANCELLED', 'PENDING'],
+      ] as const)(
+        'rejeita a transição %s → %s com conflito',
+        async (currentStatus, nextStatus) => {
+          const orderId = new Types.ObjectId().toString();
+          const order = {
+            _id: orderId,
+            userId,
+            status: currentStatus,
+            items: [],
+          };
+
+          const {
+            service,
+            orderModel,
+            productModel,
+            abortTransaction,
+            endSession,
+          } = makeHarness({ order });
+
+          await expect(
+            service.updateStatus(orderId, nextStatus),
+          ).rejects.toThrow(ConflictException);
+
+          expect(orderModel.findOneAndUpdate).not.toHaveBeenCalled();
+          expect(productModel.updateOne).not.toHaveBeenCalled();
+          expect(abortTransaction).toHaveBeenCalledTimes(1);
+          expect(endSession).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('retorna NotFound quando o pedido não existe', async () => {
+        const orderId = new Types.ObjectId().toString();
+        const {
+          service,
+          orderModel,
+          productModel,
+          abortTransaction,
+          endSession,
+        } = makeHarness({ order: null });
+
+        await expect(
+          service.updateStatus(orderId, 'CONFIRMED'),
+        ).rejects.toThrow(NotFoundException);
+
+        expect(orderModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(productModel.updateOne).not.toHaveBeenCalled();
+        expect(abortTransaction).toHaveBeenCalledTimes(1);
+        expect(endSession).toHaveBeenCalledTimes(1);
+      });
+
+      it('cancela pedido confirmado e restaura estoque na mesma transação', async () => {
+        const orderId = new Types.ObjectId().toString();
+        const order = {
+          _id: orderId,
+          userId,
+          status: 'CONFIRMED',
+          items: [
+            {
+              productId: productObjectId,
+              title: 'Sensor de Umidade do Solo',
+              quantity: 2,
+            },
+          ],
+        };
+        const cancelledOrder = {
+          ...order,
+          status: 'CANCELLED',
+        };
+
+        const {
+          service,
+          orderModel,
+          orderFindOneAndUpdateQuery,
+          productModel,
+          updateQuery,
+          updateExec,
+          session,
+          withTransaction,
+          endSession,
+        } = makeHarness({
+          order,
+          updatedOrder: cancelledOrder,
+        });
+
+        const result = await service.updateStatus(orderId, 'CANCELLED');
+
+        expect(orderModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { _id: orderId, status: 'CONFIRMED' },
+          { $set: { status: 'CANCELLED' } },
+          { new: true },
+        );
+        expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(session);
+        expect(productModel.updateOne).toHaveBeenCalledWith(
+          { _id: productObjectId },
+          { $inc: { stock: 2 } },
+        );
+        expect(updateQuery.session).toHaveBeenCalledWith(session);
+        expect(updateExec).toHaveBeenCalledTimes(1);
+        expect(withTransaction).toHaveBeenCalledWith(
+          expect.any(Function),
+          {
+            readPreference: 'primary',
+            readConcern: { level: 'snapshot' },
+            writeConcern: { w: 'majority' },
+          },
+        );
+        expect(result).toEqual(cancelledOrder);
+        expect(endSession).toHaveBeenCalledTimes(1);
+      });
+
+      it('trata a repetição do mesmo status como idempotente', async () => {
+        const orderId = new Types.ObjectId().toString();
+        const order = {
+          _id: orderId,
+          userId,
+          status: 'CANCELLED',
+          items: [
+            {
+              productId: productObjectId,
+              title: 'Sensor',
+              quantity: 2,
+            },
+          ],
+        };
+
+        const { service, orderModel, productModel } = makeHarness({ order });
+
+        const result = await service.updateStatus(orderId, 'CANCELLED');
+
+        expect(result).toEqual(order);
+        expect(orderModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(productModel.updateOne).not.toHaveBeenCalled();
       });
     });
 
