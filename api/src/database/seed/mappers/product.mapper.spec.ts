@@ -17,8 +17,6 @@ const frontProduct: FrontProduct = {
 };
 
 describe('toProductDocument', () => {
-
-
   it('converte o preço de reais para centavos inteiros', () => {
     const doc = toProductDocument({ ...frontProduct, price: 269.9 }, sellerId);
     // sem o Math.round, 269.9 * 100 daria 26989.999999999996
