@@ -36,9 +36,9 @@ function hasCollectionScan(explain: ExplainNode): boolean {
 
 async function explain(
   name: string,
-  query: { explain: (verbosity: 'executionStats') => Promise<ExplainNode> },
+  query: { explain: (verbosity: 'executionStats') => Promise<unknown> },
 ) {
-  const result = await query.explain('executionStats');
+  const result = (await query.explain('executionStats')) as ExplainNode;
   const plan = result.queryPlanner?.winningPlan?.stage ?? 'unknown';
   const examined = result.executionStats?.totalDocsExamined ?? 'unknown';
   console.log(`${name}: ${plan}; totalDocsExamined=${examined}`);
