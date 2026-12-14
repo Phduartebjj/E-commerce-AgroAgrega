@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
 
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
@@ -10,6 +10,11 @@ import {
   type ListAdminOrdersQueryDto,
 } from './dto/list-admin-orders.dto.js';
 import { OrdersService } from './orders.service.js';
+import { orderIdParamSchema } from './dto/order-id-param.dto.js';
+import {
+  updateAdminOrderStatusSchema,
+  type UpdateAdminOrderStatusDto,
+} from './dto/update-admin-order-status.dto.js';
 
 @Controller('admin/orders')
 export class AdminOrdersController {
@@ -23,5 +28,16 @@ export class AdminOrdersController {
     query: ListAdminOrdersQueryDto,
   ) {
     return this.ordersService.findAllAdminOrders(query);
+  }
+
+  @Patch(':id/status')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  updateStatus(
+    @Param('id', new ZodValidationPipe(orderIdParamSchema)) id: string,
+    @Body(new ZodValidationPipe(updateAdminOrderStatusSchema))
+    dto: UpdateAdminOrderStatusDto,
+  ) {
+    return this.ordersService.updateStatus(id, dto.status);
   }
 }

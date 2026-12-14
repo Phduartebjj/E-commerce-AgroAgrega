@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { ConflictException } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Reflector } from '@nestjs/core';
@@ -38,6 +39,7 @@ describe('AdminOrdersController (HTTP)', () => {
 
   const ordersService = {
     findAllAdminOrders: vi.fn(),
+    updateStatus: vi.fn(),
   };
 
   const jwtService = {
@@ -66,8 +68,13 @@ describe('AdminOrdersController (HTTP)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+
     jwtService.verifyAsync.mockResolvedValue(userPayload);
     ordersService.findAllAdminOrders.mockResolvedValue(adminOrdersResult);
+    ordersService.updateStatus.mockResolvedValue({
+      _id: '665f1a2b3c4d5e6f7a8b9c0d',
+      status: 'SHIPPED',
+    });
   });
 
   afterAll(async () => {
@@ -143,5 +150,91 @@ describe('AdminOrdersController (HTTP)', () => {
       .expect(400);
 
     expect(ordersService.findAllAdminOrders).not.toHaveBeenCalled();
+  });
+
+  it('rejeita usuário comum ao tentar alterar o status', async () => {
+    await request(app.getHttpServer())
+      .patch('/api/v1/admin/orders/665f1a2b3c4d5e6f7a8b9c0d/status')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ status: 'SHIPPED' })
+      .expect(403);
+
+    expect(ordersService.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('permite que ADMIN atualize o status do pedido', async () => {
+    const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
+
+    jwtService.verifyAsync.mockResolvedValue({
+      ...userPayload,
+      role: 'ADMIN',
+    });
+
+    const response = await request(app.getHttpServer())
+      .patch(`/api/v1/admin/orders/${orderId}/status`)
+      .set('Authorization', 'Bearer token-admin')
+      .send({ status: 'SHIPPED' })
+      .expect(200);
+
+    expect(ordersService.updateStatus).toHaveBeenCalledWith(
+      orderId,
+      'SHIPPED',
+    );
+    expect(response.body).toEqual({
+      success: true,
+      data: {
+        _id: orderId,
+        status: 'SHIPPED',
+      },
+    });
+  });
+
+  it('rejeita ID inválido antes de atualizar o pedido', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      ...userPayload,
+      role: 'ADMIN',
+    });
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/admin/orders/id-invalido/status')
+      .set('Authorization', 'Bearer token-admin')
+      .send({ status: 'SHIPPED' })
+      .expect(400);
+
+    expect(ordersService.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('rejeita status inválido no corpo da atualização', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      ...userPayload,
+      role: 'ADMIN',
+    });
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/admin/orders/665f1a2b3c4d5e6f7a8b9c0d/status')
+      .set('Authorization', 'Bearer token-admin')
+      .send({ status: 'PROCESSING' })
+      .expect(400);
+
+    expect(ordersService.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('propaga conflito de transição inválida como HTTP 409', async () => {
+    jwtService.verifyAsync.mockResolvedValue({
+      ...userPayload,
+      role: 'ADMIN',
+    });
+
+    ordersService.updateStatus.mockRejectedValueOnce(
+      new ConflictException(
+        'Não é permitido alterar o status de PENDING para SHIPPED.',
+      ),
+    );
+
+    await request(app.getHttpServer())
+      .patch('/api/v1/admin/orders/665f1a2b3c4d5e6f7a8b9c0d/status')
+      .set('Authorization', 'Bearer token-admin')
+      .send({ status: 'SHIPPED' })
+      .expect(409);
   });
 });
