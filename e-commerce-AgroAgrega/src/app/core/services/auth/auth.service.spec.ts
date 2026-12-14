@@ -19,7 +19,7 @@ describe('Teste de autenticação', () => {
     const storageMock = {
       getUser: vi.fn().mockReturnValue(user),
     }; // Cria um storage falso para o teste
-                          // ambos são necessários para o Auth, já que são utilizados no login
+    // ambos são necessários para o Auth, já que são utilizados no login
     const tokenMock = {
       getId: vi.fn().mockReturnValue(''),
       checkToken: vi.fn().mockReturnValue(false),
@@ -135,9 +135,45 @@ describe('Teste de autenticação', () => {
   it('deve retornar falso ao remover conta sem usuário', () => {
     const tokenMock = { getId: vi.fn().mockReturnValue('') };
     TestBed.configureTestingModule({
-      providers: [Auth, { provide: StorageService, useValue: {} }, { provide: TokenAuth, useValue: tokenMock }],
+      providers: [
+        Auth,
+        { provide: StorageService, useValue: {} },
+        { provide: TokenAuth, useValue: tokenMock },
+      ],
     });
 
     expect(TestBed.inject(Auth).removeAccount()).toBe(false);
   });
+});
+it('deve registrar uma sessão autenticada pela API', () => {
+  const tokenMock = {
+    getId: vi.fn().mockReturnValue(''),
+    checkToken: vi.fn().mockReturnValue(true),
+    setApiSession: vi.fn(),
+  };
+
+  TestBed.configureTestingModule({
+    providers: [
+      Auth,
+      { provide: StorageService, useValue: {} },
+      { provide: TokenAuth, useValue: tokenMock },
+    ],
+  });
+
+  const auth = TestBed.inject(Auth);
+
+  const user = {
+    id: 'api-user-1',
+    name: 'Cliente API',
+    email: 'cliente@example.com',
+    role: 'USER' as const,
+    avatarPreset: 'farmer',
+  };
+
+  auth.setApiSession('api-access-token', user, false);
+
+  expect(tokenMock.setApiSession).toHaveBeenCalledWith('api-access-token', user, false);
+
+  expect(auth.currentUserId()).toBe('api-user-1');
+  expect(auth.isLoggedIn()).toBe(true);
 });

@@ -1,12 +1,38 @@
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TokenAuth } from './token.service';
+import type { ApiUserModel } from '@models/user';
+
+function createAccessToken(exp: number): string {
+  const encode = (value: object) =>
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+  const header = encode({ alg: 'HS256', typ: 'JWT' });
+
+  const payload = encode({
+    sub: 'user-1',
+    email: 'cliente@example.com',
+    role: 'USER',
+    exp,
+  });
+
+  return `${header}.${payload}.signature`;
+}
+
+const apiUser: ApiUserModel = {
+  id: 'user-1',
+  name: 'Cliente API',
+  email: 'cliente@example.com',
+  role: 'USER',
+  avatarPreset: 'farmer',
+};
 
 // Verifica a criação, leitura e rejeição de tokens de autenticação.
 describe('TokenAuth', () => {
   let service: TokenAuth;
 
   beforeEach(() => {
+    sessionStorage.clear();
     localStorage.clear();
     document.cookie = 'auth_token=; max-age=0; path=/';
     TestBed.configureTestingModule({});
@@ -59,5 +85,56 @@ describe('TokenAuth', () => {
     expect(service.getName()).toBe('Ana 🌱 李');
     expect(service.checkToken()).toBe(true);
     document.cookie = 'preferencia=; max-age=0; path=/';
+  });
+
+  it('deve armazenar a sessão temporariamente quando lembrar usuário estiver desativado', () => {
+    const token = createAccessToken(Math.floor(Date.now() / 1000) + 3600);
+
+    service.setApiSession(token, apiUser, false);
+
+    expect(sessionStorage.getItem('auth_access_token')).toBe(token);
+    expect(sessionStorage.getItem('auth_user')).toBe(JSON.stringify(apiUser));
+
+    expect(localStorage.getItem('auth_access_token')).toBeNull();
+    expect(service.getAccessToken()).toBe(token);
+    expect(service.getUser()).toEqual(apiUser);
+    expect(service.checkToken()).toBe(true);
+  });
+
+  it('deve persistir a sessão quando lembrar usuário estiver ativado', () => {
+    const token = createAccessToken(Math.floor(Date.now() / 1000) + 3600);
+
+    service.setApiSession(token, apiUser, true);
+
+    expect(localStorage.getItem('auth_access_token')).toBe(token);
+    expect(localStorage.getItem('auth_user')).toBe(JSON.stringify(apiUser));
+
+    expect(sessionStorage.getItem('auth_access_token')).toBeNull();
+    expect(service.getAccessToken()).toBe(token);
+    expect(service.getUser()).toEqual(apiUser);
+  });
+
+  it('deve rejeitar uma sessão com JWT expirado', () => {
+    const expiredToken = createAccessToken(Math.floor(Date.now() / 1000) - 3600);
+
+    service.setApiSession(expiredToken, apiUser, false);
+
+    expect(service.checkToken()).toBe(false);
+  });
+
+  it('deve remover completamente a sessão da API ao fazer logout', () => {
+    const token = createAccessToken(Math.floor(Date.now() / 1000) + 3600);
+
+    service.setApiSession(token, apiUser, true);
+
+    service.deleteToken();
+
+    expect(localStorage.getItem('auth_access_token')).toBeNull();
+    expect(localStorage.getItem('auth_user')).toBeNull();
+    expect(sessionStorage.getItem('auth_access_token')).toBeNull();
+    expect(sessionStorage.getItem('auth_user')).toBeNull();
+    expect(service.getAccessToken()).toBeNull();
+    expect(service.getUser()).toBeNull();
+    expect(service.checkToken()).toBe(false);
   });
 });

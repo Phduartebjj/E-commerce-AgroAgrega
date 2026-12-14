@@ -3,6 +3,7 @@ import { StorageService } from './storage.service';
 import { TokenAuth } from './token.service';
 import * as crypt from 'crypto-js';
 import { ServiceResponse } from '@models/serviceResponse';
+import type { ApiUserModel } from '@models/user';
 
 @Injectable({
   providedIn: 'root',
@@ -20,6 +21,10 @@ export class Auth {
 
   public isLoggedIn(): boolean {
     return this.Token.checkToken();
+  }
+  public setApiSession(accessToken: string, user: ApiUserModel, rememberUser = false): void {
+    this.Token.setApiSession(accessToken, user, rememberUser);
+    this.currentUserId.set(user.id);
   }
 
   loginWithGoogle(googleUser: { id: string; name: string; email: string }): void {
