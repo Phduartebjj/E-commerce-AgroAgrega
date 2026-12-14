@@ -143,7 +143,7 @@ export class ProductService {
       return throwError(() => new Error('HTTP client indisponível.'));
     }
 
-    const payload: Omit<ProductApiRecord, 'id'> = {
+    const payload: Omit<ProductApiRecord, 'id' | 'rating' | 'reviewCount'> = {
       title: product.title.trim(),
       description: product.description.trim(),
       priceCents: Math.round(product.price * 100),
@@ -154,8 +154,6 @@ export class ProductService {
       brand: product.brand,
       images: product.images,
       stock: 0,
-      rating: product.rating ?? 0,
-      reviewCount: 0,
       weeklySales: product.weeklySales ?? 0,
       originCep: '20211060',
       active: true,
@@ -210,7 +208,6 @@ export class ProductService {
     if (product.category !== undefined) payload.category = product.category;
     if (product.brand !== undefined) payload.brand = product.brand;
     if (product.images !== undefined) payload.images = product.images;
-    if (product.rating !== undefined) payload.rating = product.rating;
     if (product.weeklySales !== undefined) {
       payload.weeklySales = product.weeklySales;
     }

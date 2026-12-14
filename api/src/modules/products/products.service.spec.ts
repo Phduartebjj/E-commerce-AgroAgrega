@@ -257,7 +257,7 @@ describe('ProductsService', () => {
       expect(findOneAndUpdate).toHaveBeenCalledWith(
         { _id: '665f1a2b3c4d5e6f7a8b9c0d' },
         { $set: dto },
-        { new: true },
+        { returnDocument: 'after' },
       );
       expect(product.id).toBe('665f1a2b3c4d5e6f7a8b9c0d');
       expect(product.priceCents).toBe(289990);
@@ -273,14 +273,16 @@ describe('ProductsService', () => {
   });
 
   describe('delete', () => {
-    it('exclui um produto existente', async () => {
-      const { service, deleteOne } = makeService([fakeDoc], 1, true);
+    it('desativa um produto existente (soft delete)', async () => {
+      const { service, findOneAndUpdate } = makeService([fakeDoc], 1, true);
 
       await service.delete('665f1a2b3c4d5e6f7a8b9c0d');
 
-      expect(deleteOne).toHaveBeenCalledWith({
-        _id: '665f1a2b3c4d5e6f7a8b9c0d',
-      });
+      expect(findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: '665f1a2b3c4d5e6f7a8b9c0d' },
+        { $set: { active: false } },
+        { returnDocument: 'after' },
+      );
     });
 
     it('lança NotFoundException quando o produto não existe', async () => {

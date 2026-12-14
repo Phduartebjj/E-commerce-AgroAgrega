@@ -59,20 +59,10 @@ export class ProductsService {
    * Lança NotFoundException se o produto não existir.
    */
   async update(id: string, dto: UpdateProductDto) {
-    const existing = await this.productModel
-      .findOne({ _id: id })
-      .lean<LeanProduct | null>()
-      .exec();
-
-    if (!existing) {
-      throw new NotFoundException({
-        code: 'NOT_FOUND',
-        message: 'Produto não encontrado.',
-      });
-    }
-
     const updated = await this.productModel
-      .findOneAndUpdate({ _id: id }, { $set: dto }, { new: true })
+      .findOneAndUpdate({ _id: id }, { $set: dto }, {
+        returnDocument: 'after',
+      })
       .lean<LeanProduct | null>()
       .exec();
 
@@ -87,13 +77,18 @@ export class ProductsService {
   }
 
   /**
-   * Exclui um produto pelo ObjectId.
+   * Desativa um produto (soft delete).
    * Lança NotFoundException se o produto não existir.
    */
   async delete(id: string) {
-    const result = await this.productModel.deleteOne({ _id: id }).exec();
+    const updated = await this.productModel
+      .findOneAndUpdate({ _id: id }, { $set: { active: false } }, {
+        returnDocument: 'after',
+      })
+      .lean<LeanProduct | null>()
+      .exec();
 
-    if (result.deletedCount === 0) {
+    if (!updated) {
       throw new NotFoundException({
         code: 'NOT_FOUND',
         message: 'Produto não encontrado.',
