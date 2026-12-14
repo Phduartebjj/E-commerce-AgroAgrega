@@ -149,7 +149,20 @@ function makeHarness(
     exec: orderCountExec,
   });
 
-  const orderFindOneExec = vi.fn().mockResolvedValue(options.order ?? null);
+  let orderFindOneFilter: Record<string, unknown> = {};
+
+  const orderFindOneExec = vi.fn().mockImplementation(async () => {
+    const order = options.order ?? null;
+
+    if (!order) return null;
+
+    const matchesFilter = Object.entries(orderFindOneFilter).every(
+      ([field, expected]) => String(order[field]) === String(expected),
+    );
+
+    return matchesFilter ? order : null;
+  });
+
   const orderFindOneQuery = {
     session: vi.fn().mockReturnThis(),
     exec: orderFindOneExec,
@@ -205,7 +218,10 @@ function makeHarness(
     create: orderCreate,
     find: vi.fn().mockReturnValue(orderFindQuery),
     countDocuments: orderCountDocuments,
-    findOne: vi.fn().mockReturnValue(orderFindOneQuery),
+    findOne: vi.fn((filter: Record<string, unknown>) => {
+      orderFindOneFilter = filter;
+      return orderFindOneQuery;
+    }),
     findOneAndUpdate: vi.fn().mockReturnValue(orderFindOneAndUpdateQuery),
   };
 
@@ -655,15 +671,11 @@ describe('OrdersService', () => {
           { _id: 'pedido-2', status: 'CONFIRMED' },
         ];
 
-        const {
-          service,
-          orderModel,
-          orderFindQuery,
-          orderCountDocuments,
-        } = makeHarness({
-          orders,
-          orderTotal: 22,
-        });
+        const { service, orderModel, orderFindQuery, orderCountDocuments } =
+          makeHarness({
+            orders,
+            orderTotal: 22,
+          });
 
         const result = await service.findAllAdminOrders({
           status: 'CONFIRMED',
@@ -763,7 +775,9 @@ describe('OrdersService', () => {
             { $set: { status: nextStatus } },
             { new: true },
           );
-          expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(session);
+          expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(
+            session,
+          );
           expect(connection.startSession).toHaveBeenCalledTimes(1);
           expect(result).toEqual(updatedOrder);
           expect(endSession).toHaveBeenCalledTimes(1);
@@ -867,21 +881,20 @@ describe('OrdersService', () => {
           { $set: { status: 'CANCELLED' } },
           { new: true },
         );
-        expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(session);
+        expect(orderFindOneAndUpdateQuery.session).toHaveBeenCalledWith(
+          session,
+        );
         expect(productModel.updateOne).toHaveBeenCalledWith(
           { _id: productObjectId },
           { $inc: { stock: 2 } },
         );
         expect(updateQuery.session).toHaveBeenCalledWith(session);
         expect(updateExec).toHaveBeenCalledTimes(1);
-        expect(withTransaction).toHaveBeenCalledWith(
-          expect.any(Function),
-          {
-            readPreference: 'primary',
-            readConcern: { level: 'snapshot' },
-            writeConcern: { w: 'majority' },
-          },
-        );
+        expect(withTransaction).toHaveBeenCalledWith(expect.any(Function), {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        });
         expect(result).toEqual(cancelledOrder);
         expect(endSession).toHaveBeenCalledTimes(1);
       });
@@ -921,7 +934,9 @@ describe('OrdersService', () => {
 
       const result = await service.findMyOrders(userId.toString());
 
-      expect(orderModel.find).toHaveBeenCalledWith({ userId: userId.toString() });
+      expect(orderModel.find).toHaveBeenCalledWith({
+        userId: userId.toString(),
+      });
       expect(orderFindQuery.sort).toHaveBeenCalledWith({ createdAt: -1 });
       expect(result).toEqual(orders);
     });
@@ -932,10 +947,7 @@ describe('OrdersService', () => {
 
       const { service, orderModel } = makeHarness({ order });
 
-      const result = await service.findMyOrderById(
-        userId.toString(),
-        orderId,
-      );
+      const result = await service.findMyOrderById(userId.toString(), orderId);
 
       expect(orderModel.findOne).toHaveBeenCalledWith({
         _id: orderId,
@@ -944,13 +956,28 @@ describe('OrdersService', () => {
       expect(result).toEqual(order);
     });
 
-    it('retorna NotFound quando o pedido não pertence ao usuário ou não existe', async () => {
+    it('retorna 404 quando usuário B tenta consultar pedido de A', async () => {
       const orderId = new Types.ObjectId().toString();
-      const { service } = makeHarness({ order: null });
+      const userAId = new Types.ObjectId();
+      const userBId = new Types.ObjectId();
+
+      const orderA = {
+        _id: orderId,
+        userId: userAId,
+        status: 'PENDING',
+        items: [],
+      };
+
+      const { service, orderModel } = makeHarness({ order: orderA });
 
       await expect(
-        service.findMyOrderById(userId.toString(), orderId),
+        service.findMyOrderById(userBId.toString(), orderId),
       ).rejects.toThrow(NotFoundException);
+
+      expect(orderModel.findOne).toHaveBeenCalledWith({
+        _id: orderId,
+        userId: userBId.toString(),
+      });
     });
 
     it('cancela pedido pendente e restaura o estoque na mesma transação', async () => {
@@ -1027,19 +1054,40 @@ describe('OrdersService', () => {
       expect(endSession).toHaveBeenCalledTimes(1);
     });
 
-    it('não restaura estoque quando o pedido não existe', async () => {
+    it('retorna 404 e não altera estoque quando B tenta cancelar pedido de A', async () => {
       const orderId = new Types.ObjectId().toString();
+      const userAId = new Types.ObjectId();
+      const userBId = new Types.ObjectId();
+
+      const orderA = {
+        _id: orderId,
+        userId: userAId,
+        status: 'PENDING',
+        items: [
+          {
+            productId: productObjectId,
+            title: 'Sensor de Umidade do Solo',
+            quantity: 2,
+          },
+        ],
+      };
+
       const {
         service,
         orderModel,
         productModel,
         abortTransaction,
         endSession,
-      } = makeHarness({ order: null });
+      } = makeHarness({ order: orderA });
 
       await expect(
-        service.cancelOrder(userId.toString(), orderId),
+        service.cancelOrder(userBId.toString(), orderId),
       ).rejects.toThrow(NotFoundException);
+
+      expect(orderModel.findOne).toHaveBeenCalledWith({
+        _id: orderId,
+        userId: userBId.toString(),
+      });
 
       expect(orderModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(productModel.updateOne).not.toHaveBeenCalled();
@@ -1083,15 +1131,11 @@ describe('OrdersService', () => {
         items: [{ productId: productObjectId, title: 'Sensor', quantity: 2 }],
       };
 
-      const {
-        service,
-        productModel,
-        abortTransaction,
-        endSession,
-      } = makeHarness({
-        order,
-        updatedOrder: null,
-      });
+      const { service, productModel, abortTransaction, endSession } =
+        makeHarness({
+          order,
+          updatedOrder: null,
+        });
 
       await expect(
         service.cancelOrder(userId.toString(), orderId),
@@ -1137,5 +1181,4 @@ describe('OrdersService', () => {
       expect(endSession).toHaveBeenCalledTimes(1);
     });
   });
-
 });

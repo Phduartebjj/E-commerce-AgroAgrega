@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 import type { ProductsService } from '../products/products.service.js';
 import { createAddressSchema } from './dto/address.dto.js';
 import { User } from './schemas/user.schema.js';
@@ -121,6 +121,27 @@ describe('UsersService favorites', () => {
     },
   );
 
+  it('mantém os favoritos vinculados ao usuário autenticado', async () => {
+    const userAId = new Types.ObjectId().toString();
+    const userBId = new Types.ObjectId().toString();
+
+    expect(userAId).not.toBe(userBId);
+
+    const { service, userModel, productsService } = makeService();
+
+    userModel.findOneAndUpdate.mockReturnValue(
+      favoritesQuery({ favorites: [] }),
+    );
+
+    await service.updateFavorite(userBId, productId, true);
+
+    expect(productsService.findById).toHaveBeenCalledWith(productId);
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: userBId },
+      { $addToSet: { favorites: productId } },
+      { returnDocument: 'after' },
+    );
+  });
   it('rejects a missing or inactive product before adding it', async () => {
     const { service, userModel, productsService } = makeService();
     productsService.findById.mockRejectedValue(new NotFoundException());
@@ -174,17 +195,43 @@ describe('UsersService addresses', () => {
     );
   });
 
-  it('returns 404 when an address is not owned by the authenticated user', async () => {
+  it('retorna 404 quando usuário B tenta atualizar endereço de A', async () => {
+    const userAId = new Types.ObjectId().toString();
+    const userBId = new Types.ObjectId().toString();
+
+    expect(userAId).not.toBe(userBId);
+
     const { service, userModel } = makeService();
     userModel.findOneAndUpdate.mockReturnValue(query(null));
 
     await expect(
-      service.updateAddress(userId, addressId, { city: 'Campinas' }),
+      service.updateAddress(userBId, addressId, { city: 'Campinas' }),
     ).rejects.toThrow(NotFoundException);
+
     expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: userId, 'addresses._id': addressId },
+      { _id: userBId, 'addresses._id': addressId },
       { $set: { 'addresses.$.city': 'Campinas' } },
       { returnDocument: 'after', runValidators: true },
+    );
+  });
+
+  it('retorna 404 quando usuário B tenta excluir endereço de A', async () => {
+    const userAId = new Types.ObjectId().toString();
+    const userBId = new Types.ObjectId().toString();
+
+    expect(userAId).not.toBe(userBId);
+
+    const { service, userModel } = makeService();
+    userModel.findOneAndUpdate.mockReturnValue(query(null));
+
+    await expect(service.deleteAddress(userBId, addressId)).rejects.toThrow(
+      NotFoundException,
+    );
+
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: userBId, 'addresses._id': addressId },
+      { $pull: { addresses: { _id: addressId } } },
+      { returnDocument: 'after' },
     );
   });
 });
