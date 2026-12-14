@@ -67,6 +67,7 @@ function makeHarness(
     createOrderError?: Error;
     updateModifiedCounts?: number[];
     orders?: Record<string, unknown>[];
+    orderTotal?: number;
     order?: Record<string, unknown> | null;
     updatedOrder?: Record<string, unknown> | null;
   } = {},
@@ -134,8 +135,17 @@ function makeHarness(
   const orderFindExec = vi.fn().mockResolvedValue(options.orders ?? []);
   const orderFindQuery = {
     sort: vi.fn().mockReturnThis(),
+    skip: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
     exec: orderFindExec,
   };
+
+  const orderCountExec = vi
+    .fn()
+    .mockResolvedValue(options.orderTotal ?? options.orders?.length ?? 0);
+  const orderCountDocuments = vi.fn().mockReturnValue({
+    exec: orderCountExec,
+  });
 
   const orderFindOneExec = vi.fn().mockResolvedValue(options.order ?? null);
   const orderFindOneQuery = {
@@ -192,6 +202,7 @@ function makeHarness(
   const orderModel = {
     create: orderCreate,
     find: vi.fn().mockReturnValue(orderFindQuery),
+    countDocuments: orderCountDocuments,
     findOne: vi.fn().mockReturnValue(orderFindOneQuery),
     findOneAndUpdate: vi.fn().mockReturnValue(orderFindOneAndUpdateQuery),
   };
@@ -254,6 +265,8 @@ function makeHarness(
     orderCreate,
     orderFindQuery,
     orderFindExec,
+    orderCountDocuments,
+    orderCountExec,
     orderFindOneQuery,
     orderFindOneExec,
     orderFindOneAndUpdateQuery,
@@ -602,6 +615,78 @@ describe('OrdersService', () => {
   });
 
   describe('consulta e cancelamento de pedidos', () => {
+    describe('findAllAdminOrders', () => {
+      it('filtra por status, pagina e retorna o total de pedidos', async () => {
+        const orders = [
+          { _id: 'pedido-1', status: 'CONFIRMED' },
+          { _id: 'pedido-2', status: 'CONFIRMED' },
+        ];
+
+        const {
+          service,
+          orderModel,
+          orderFindQuery,
+          orderCountDocuments,
+        } = makeHarness({
+          orders,
+          orderTotal: 22,
+        });
+
+        const result = await service.findAllAdminOrders({
+          status: 'CONFIRMED',
+          page: 3,
+          limit: 10,
+        });
+
+        expect(orderModel.find).toHaveBeenCalledWith({
+          status: 'CONFIRMED',
+        });
+        expect(orderFindQuery.sort).toHaveBeenCalledWith({
+          createdAt: -1,
+        });
+        expect(orderFindQuery.skip).toHaveBeenCalledWith(20);
+        expect(orderFindQuery.limit).toHaveBeenCalledWith(10);
+        expect(orderCountDocuments).toHaveBeenCalledWith({
+          status: 'CONFIRMED',
+        });
+
+        expect(result).toEqual({
+          items: orders,
+          total: 22,
+          page: 3,
+          limit: 10,
+        });
+      });
+
+      it('lista todos os pedidos quando não existe filtro de status', async () => {
+        const { service, orderModel, orderFindQuery, orderCountDocuments } =
+          makeHarness({
+            orders: [],
+            orderTotal: 0,
+          });
+
+        const result = await service.findAllAdminOrders({
+          page: 1,
+          limit: 20,
+        });
+
+        expect(orderModel.find).toHaveBeenCalledWith({});
+        expect(orderFindQuery.sort).toHaveBeenCalledWith({
+          createdAt: -1,
+        });
+        expect(orderFindQuery.skip).toHaveBeenCalledWith(0);
+        expect(orderFindQuery.limit).toHaveBeenCalledWith(20);
+        expect(orderCountDocuments).toHaveBeenCalledWith({});
+
+        expect(result).toEqual({
+          items: [],
+          total: 0,
+          page: 1,
+          limit: 20,
+        });
+      });
+    });
+
     it('lista os pedidos do usuário em ordem decrescente de criação', async () => {
       const orders = [
         { _id: 'pedido-recente', userId },

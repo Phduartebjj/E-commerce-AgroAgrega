@@ -20,6 +20,7 @@ import { Coupon } from '../coupons/schemas/coupon.schema.js';
 import { Order, type PaymentMethod } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
 import type { ShippingQuoteDto } from './dto/shipping-quote.dto.js';
+import type { ListAdminOrdersQueryDto } from './dto/list-admin-orders.dto.js';
 import { ShippingCalculatorService } from './services/shipping-calculator.service.js';
 
 function saoPauloDateKey(date: Date): string {
@@ -301,6 +302,28 @@ export class OrdersService {
 
   async findMyOrders(userId: string) {
     return this.orderModel.find({ userId }).sort({ createdAt: -1 }).exec();
+  }
+
+  async findAllAdminOrders(query: ListAdminOrdersQueryDto) {
+    const filter = query.status ? { status: query.status } : {};
+    const skip = (query.page - 1) * query.limit;
+
+    const [items, total] = await Promise.all([
+      this.orderModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(query.limit)
+        .exec(),
+      this.orderModel.countDocuments(filter).exec(),
+    ]);
+
+    return {
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
   }
 
   async findMyOrderById(userId: string, orderId: string) {
