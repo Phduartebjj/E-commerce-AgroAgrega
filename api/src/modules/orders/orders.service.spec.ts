@@ -1,0 +1,469 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Types, type Connection, type Model } from 'mongoose';
+import { vi } from 'vitest';
+
+import type { CepLookupService } from '../../common/services/cep-lookup.service.js';
+import type { User } from '../users/schemas/user.schema.js';
+import type { Product } from '../products/schemas/product.schema.js';
+import type { Coupon } from '../coupons/schemas/coupon.schema.js';
+import type { Order } from './schemas/order.schema.js';
+import type { CreateOrderDto } from './dto/create-order.dto.js';
+import type { ShippingCalculatorService } from './services/shipping-calculator.service.js';
+
+import { OrdersService } from './orders.service.js';
+
+const userId = new Types.ObjectId();
+const productObjectId = new Types.ObjectId();
+const sellerId = new Types.ObjectId();
+
+const destination = {
+  cep: '20000000',
+  city: 'Rio de Janeiro',
+  state: 'RJ',
+};
+
+const validDto: CreateOrderDto = {
+  items: [{ productId: 'agro-013', quantity: 2 }],
+  shippingAddress: {
+    fullName: 'Maria Silva',
+    cep: '20000000',
+    address: 'Rua A',
+    number: '10',
+    neighborhood: 'Centro',
+    city: 'Rio de Janeiro',
+    state: 'RJ',
+  },
+  paymentMethod: 'PIX',
+};
+
+function getSaoPauloDateKey(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+
+  const part = (type: string) =>
+    parts.find((item) => item.type === type)!.value;
+
+  return `${part('year')}${part('month')}${part('day')}`;
+}
+
+function makeHarness(
+  options: {
+    products?: Record<string, unknown>[];
+    stock?: number;
+    agroPlusActive?: boolean;
+    coupon?: Record<string, unknown> | null;
+    shippingCents?: number;
+    createOrderError?: Error;
+    updateModifiedCounts?: number[];
+  } = {},
+) {
+  const product = {
+    _id: productObjectId,
+    catalogId: 'agro-013',
+    title: 'Sensor de Umidade do Solo',
+    category: 'Agricultura de Precisão',
+    priceCents: 39990,
+    sellerId,
+    images: ['sensor.webp'],
+    originCep: '20211060',
+    active: true,
+    stock: options.stock ?? 10,
+  };
+
+  const products = options.products ?? [product];
+
+  const user = {
+    _id: userId,
+    agroPlus: { active: options.agroPlusActive ?? true },
+  };
+
+  const userExec = vi.fn().mockResolvedValue(user);
+  const productsExec = vi.fn().mockResolvedValue(products);
+  const couponExec = vi
+    .fn()
+    .mockResolvedValue(options.coupon === undefined ? null : options.coupon);
+
+  const userQuery = {
+    session: vi.fn().mockReturnThis(),
+    exec: userExec,
+  };
+
+  const productsQuery = {
+    session: vi.fn().mockReturnThis(),
+    exec: productsExec,
+  };
+
+  const couponQuery = {
+    session: vi.fn().mockReturnThis(),
+    exec: couponExec,
+  };
+
+  const updateExec = vi.fn().mockResolvedValue({ modifiedCount: 1 });
+
+  for (const modifiedCount of options.updateModifiedCounts ?? []) {
+    updateExec.mockResolvedValueOnce({ modifiedCount });
+  }
+
+  const updateQuery = {
+    session: vi.fn().mockReturnThis(),
+    exec: updateExec,
+  };
+
+  const orderCreate = vi.fn(
+    async (documents: Array<Record<string, unknown>>) => {
+      if (options.createOrderError) {
+        throw options.createOrderError;
+      }
+
+      return [
+        {
+          ...documents[0],
+          _id: new Types.ObjectId(),
+        },
+      ];
+    },
+  );
+
+  const abortTransaction = vi.fn().mockResolvedValue(undefined);
+  const endSession = vi.fn().mockResolvedValue(undefined);
+
+  // Simula o comportamento do withTransaction:
+  // quando o callback falha, a transação é abortada.
+  const withTransaction = vi.fn(async (callback: () => Promise<unknown>) => {
+    try {
+      return await callback();
+    } catch (error) {
+      await abortTransaction();
+      throw error;
+    }
+  });
+
+  const session = {
+    withTransaction,
+    endSession,
+  };
+
+  const connection = {
+    startSession: vi.fn().mockResolvedValue(session),
+  };
+
+  const orderModel = {
+    create: orderCreate,
+  };
+
+  const productModel = {
+    find: vi.fn().mockReturnValue(productsQuery),
+    updateOne: vi.fn().mockReturnValue(updateQuery),
+  };
+
+  const couponModel = {
+    findOne: vi.fn().mockReturnValue(couponQuery),
+  };
+
+  const userModel = {
+    findById: vi.fn().mockReturnValue(userQuery),
+  };
+
+  const cepLookupService = {
+    findByCep: vi.fn().mockResolvedValue(destination),
+  };
+
+  const shippingCalculator = {
+    calculateEconomicShipping: vi
+      .fn()
+      .mockReturnValue(options.shippingCents ?? 2000),
+  };
+
+  const service = new OrdersService(
+    orderModel as unknown as Model<Order>,
+    productModel as unknown as Model<Product>,
+    couponModel as unknown as Model<Coupon>,
+    userModel as unknown as Model<User>,
+    cepLookupService as unknown as CepLookupService,
+    shippingCalculator as unknown as ShippingCalculatorService,
+    connection as unknown as Connection,
+  );
+
+  return {
+    service,
+    orderModel,
+    orderCreate,
+    productModel,
+    couponModel,
+    userModel,
+    cepLookupService,
+    shippingCalculator,
+    connection,
+    session,
+    withTransaction,
+    abortTransaction,
+    endSession,
+    userQuery,
+    productsQuery,
+    couponQuery,
+    updateQuery,
+    updateExec,
+    product,
+  };
+}
+
+describe('OrdersService', () => {
+  it('cria pedido usando preço do banco e recalcula o desconto Pix', async () => {
+    const {
+      service,
+      orderCreate,
+      productModel,
+      session,
+      withTransaction,
+      connection,
+      userQuery,
+      productsQuery,
+      updateQuery,
+    } = makeHarness();
+    await service.createOrder(userId.toString(), validDto);
+    const payload = orderCreate.mock.calls[0][0][0] as any;
+    expect(payload.subtotalCents).toBe(79980);
+    expect(payload.discountCents).toBe(7998);
+    expect(payload.shippingCents).toBe(2000);
+    expect(payload.totalCents).toBe(73982);
+    expect(payload.items[0]).toEqual(
+      expect.objectContaining({
+        productId: productObjectId,
+        sellerId,
+        unitPriceCents: 39990,
+        quantity: 2,
+        subtotalCents: 79980,
+      }),
+    );
+    expect(productModel.find).toHaveBeenCalledWith({
+      catalogId: { $in: ['agro-013'] },
+      active: true,
+    });
+    expect(productModel.updateOne).toHaveBeenCalledWith(
+      {
+        _id: productObjectId,
+        active: true,
+        stock: { $gte: 2 },
+      },
+      { $inc: { stock: -2 } },
+    );
+    expect(connection.startSession).toHaveBeenCalledTimes(1);
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+    expect(withTransaction).toHaveBeenCalledWith(expect.any(Function), {
+      readPreference: 'primary',
+      readConcern: { level: 'snapshot' },
+      writeConcern: { w: 'majority' },
+    });
+    expect(userQuery.session).toHaveBeenCalledWith(session);
+    expect(productsQuery.session).toHaveBeenCalledWith(session);
+    expect(updateQuery.session).toHaveBeenCalledWith(session);
+    expect(orderCreate).toHaveBeenCalledWith(
+      [expect.objectContaining({ totalCents: 73982 })],
+      { session },
+    );
+    expect(connection.startSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('não aplica desconto Pix em pagamento por boleto', async () => {
+    const { service, orderCreate } = makeHarness();
+    await service.createOrder(userId.toString(), {
+      ...validDto,
+      paymentMethod: 'BOLETO',
+    });
+    const payload = orderCreate.mock.calls[0][0][0] as any;
+    expect(payload.discountCents).toBe(0);
+    expect(payload.totalCents).toBe(81980);
+  });
+
+  it('rejeita produto inexistente ou inativo', async () => {
+    const { service, orderCreate, productModel, abortTransaction } =
+      makeHarness({
+        products: [],
+      });
+    await expect(
+      service.createOrder(userId.toString(), validDto),
+    ).rejects.toThrow(NotFoundException);
+    expect(productModel.updateOne).not.toHaveBeenCalled();
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(abortTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejeita estoque insuficiente antes da reserva', async () => {
+    const { service, productModel, orderCreate, updateExec } = makeHarness({
+      stock: 1,
+    });
+    await expect(
+      service.createOrder(userId.toString(), validDto),
+    ).rejects.toThrow(ConflictException);
+    expect(productModel.updateOne).not.toHaveBeenCalled();
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(updateExec).not.toHaveBeenCalled();
+  });
+
+  it('rejeita reserva quando o estoque muda concorrentemente', async () => {
+    const { service, orderCreate, updateExec, abortTransaction } = makeHarness({
+      updateModifiedCounts: [0],
+    });
+    await expect(
+      service.createOrder(userId.toString(), validDto),
+    ).rejects.toThrow(ConflictException);
+    expect(updateExec).toHaveBeenCalledTimes(1);
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(abortTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborta a transação se uma reserva posterior falhar', async () => {
+    const secondProductId = new Types.ObjectId();
+    const secondProduct = {
+      _id: secondProductId,
+      catalogId: 'agro-014',
+      title: 'Produto de Teste',
+      category: 'Agricultura',
+      priceCents: 20000,
+      sellerId,
+      images: ['produto.webp'],
+      originCep: '20211060',
+      active: true,
+      stock: 10,
+    };
+    const { service, orderCreate, productModel, updateExec, abortTransaction } =
+      makeHarness({
+        products: [
+          {
+            _id: productObjectId,
+            catalogId: 'agro-013',
+            title: 'Sensor de Umidade do Solo',
+            category: 'Agricultura de Precisão',
+            priceCents: 39990,
+            sellerId,
+            images: ['sensor.webp'],
+            originCep: '20211060',
+            active: true,
+            stock: 10,
+          },
+          secondProduct,
+        ],
+        updateModifiedCounts: [1, 0],
+      });
+    await expect(
+      service.createOrder(userId.toString(), {
+        ...validDto,
+        items: [
+          { productId: 'agro-013', quantity: 2 },
+          { productId: 'agro-014', quantity: 1 },
+        ],
+      }),
+    ).rejects.toThrow(ConflictException);
+    expect(productModel.updateOne).toHaveBeenCalledTimes(2);
+    expect(updateExec).toHaveBeenCalledTimes(2);
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(abortTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('aplica cupom Agro Plus e desconto Pix sobre o subtotal restante', async () => {
+    const coupon = {
+      code: 'AGRO20',
+      discountPercent: 20,
+      membersOnly: true,
+      active: true,
+    };
+    const { service, orderCreate, couponQuery, session } = makeHarness({
+      coupon,
+      shippingCents: 0,
+    });
+    await service.createOrder(userId.toString(), {
+      ...validDto,
+      items: [{ productId: 'agro-013', quantity: 1 }],
+      couponCode: `AGRO20-${getSaoPauloDateKey()}`,
+    });
+    const payload = orderCreate.mock.calls[0][0][0] as any;
+    expect(couponQuery.session).toHaveBeenCalledWith(session);
+    expect(payload.subtotalCents).toBe(39990);
+    expect(payload.discountCents).toBe(11197);
+    expect(payload.totalCents).toBe(28793);
+  });
+
+  it('impede uso de cupom exclusivo por quem não tem Agro Plus ativo', async () => {
+    const { service, orderCreate, abortTransaction } = makeHarness({
+      agroPlusActive: false,
+      coupon: {
+        code: 'AGRO20',
+        discountPercent: 20,
+        membersOnly: true,
+        active: true,
+      },
+    });
+    await expect(
+      service.createOrder(userId.toString(), {
+        ...validDto,
+        couponCode: 'AGRO20',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(abortTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejeita cupom diário com data expirada', async () => {
+    const { service, couponModel, orderCreate, abortTransaction } =
+      makeHarness();
+    await expect(
+      service.createOrder(userId.toString(), {
+        ...validDto,
+        couponCode: 'AGRO20-20000101',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(couponModel.findOne).not.toHaveBeenCalled();
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(abortTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejeita endereço cuja UF não corresponde ao CEP consultado', async () => {
+    const { service, orderCreate, productModel, connection } = makeHarness();
+    await expect(
+      service.createOrder(userId.toString(), {
+        ...validDto,
+        shippingAddress: {
+          ...validDto.shippingAddress,
+          state: 'SP',
+        },
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(productModel.updateOne).not.toHaveBeenCalled();
+    expect(orderCreate).not.toHaveBeenCalled();
+    expect(connection.startSession).not.toHaveBeenCalled();
+  });
+
+  it('delega o rollback ao MongoDB quando a criação do pedido falha', async () => {
+    const creationError = new Error('Falha simulada no banco');
+    const {
+      service,
+      productModel,
+      orderCreate,
+      updateExec,
+      abortTransaction,
+      endSession,
+    } = makeHarness({
+      createOrderError: creationError,
+    });
+    await expect(
+      service.createOrder(userId.toString(), validDto),
+    ).rejects.toThrow('Falha simulada no banco');
+    expect(orderCreate).toHaveBeenCalledTimes(1);
+    // Houve uma reserva, mas não existe compensação manual.
+    expect(productModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(updateExec).toHaveBeenCalledTimes(1);
+    // O withTransaction é responsável por abortar a operação.
+    expect(abortTransaction).toHaveBeenCalledTimes(1);
+    // A sessão é encerrada mesmo quando ocorre uma falha.
+    expect(endSession).toHaveBeenCalledTimes(1);
+  });
+});
