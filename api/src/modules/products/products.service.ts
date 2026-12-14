@@ -33,6 +33,14 @@ export class ProductsService {
     private readonly productModel: Model<Product>,
   ) {}
 
+  async findActiveByIds(ids: string[]) {
+    const docs = await this.productModel
+      .find({ _id: { $in: ids }, active: true })
+      .lean<LeanProduct[]>()
+      .exec();
+    return docs.map(toProductResponse);
+  }
+
   /**
    * Lista produtos ativos aplicando filtros, ordenação e paginação.
    */

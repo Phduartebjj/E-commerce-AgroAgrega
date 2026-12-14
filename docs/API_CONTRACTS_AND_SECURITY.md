@@ -134,6 +134,22 @@ O CEP enviado ao criar ou atualizar endereço aceita 8 dígitos, com ou sem híf
 | PUT | `/cart` 🔒 | `{ items: [{ productId, quantity }] }`, substitui o carrinho |
 | POST | `/cart/merge` 🔒 | junta o carrinho de visitante ao logar |
 
+As três rotas retornam `data.items` com `{ productId, quantity, product }` e
+`data.subtotalCents`. O produto segue o formato do catálogo. A API consulta os
+preços atuais e omite produtos inativos ou excluídos na leitura.
+
+PUT e POST recebem o mesmo corpo. Cada produto deve aparecer uma única vez,
+com ObjectId válido e quantidade inteira de 1 a 99. Produtos inexistentes ou
+inativos na entrada geram 404 antes da gravação. PUT com `{ "items": [] }`
+esvazia o carrinho. O POST soma quantidades até 99 por produto e mantém os
+demais itens da conta. O cliente envia os itens do visitante ao iniciar a
+sessão e remove a cópia local após a confirmação. Cada POST soma novamente.
+
+Para testar a persistência, execute `npm run build` na pasta `api`, defina
+`CART_TEST_MONGODB_URI` com a URI de um MongoDB local de teste e execute
+`node --test test/cart.integration.mjs`. O teste cria e remove um banco
+temporário com nome aleatório.
+
 ### Coupons (T18) - Gustavo Leite
 
 | Método | Rota | Observação |

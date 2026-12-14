@@ -1,9 +1,21 @@
-import { computed, effect, Injectable, signal, PLATFORM_ID, inject } from '@angular/core';
+import {
+  computed,
+  effect,
+  Injector,
+  untracked,
+  Injectable,
+  signal,
+  PLATFORM_ID,
+  inject,
+} from '@angular/core';
 import { CartItemModel } from '../../../models/cartItem';
 import { isPlatformBrowser } from '@angular/common';
 import { ProductModel } from '../../../models/product';
 import { CouponService } from '../coupon/coupon.service';
 import { CouponModel } from '@models/coupon';
+import { Subject, EMPTY, map, catchError, concatMap } from 'rxjs';
+import { TokenAuth } from '../auth/token.service';
+import { CartApi } from './cart-api.service';
 import { Auth } from '../auth/auth.service';
 @Injectable({
   providedIn: 'root',
@@ -22,7 +34,12 @@ export class Cart {
   });
   readonly couponExpired = computed(() => Boolean(this.appliedCoupon() && !this.coupon()));
   private readonly auth = inject(Auth);
-  private initializedUserId: string | null | undefined = undefined;
+  private readonly token = inject(TokenAuth);
+  private readonly injector = inject(Injector);
+  readonly syncFailed = signal(false);
+  private writes?: Subject<CartItemModel[]>;
+  private received?: CartItemModel[];
+  private loading = false;
 
   getCartItems() {
     return this.cartItems.asReadonly();
@@ -121,12 +138,11 @@ export class Cart {
     return `${this.keyStorage}-${userId}`;
   }
 
-  getStorageCart() {
+  getStorageCart(key = this.getStorageKey()) {
     if (!this.isBrowser()) {
       return [];
     }
 
-    const key = this.getStorageKey();
     if (!key) {
       return [];
     }
@@ -194,19 +210,6 @@ export class Cart {
     }
   }
 
-  updateStorageCart() {
-    if (!this.isBrowser()) {
-      return;
-    }
-
-    const key = this.getStorageKey();
-    if (!key) {
-      return;
-    }
-
-    localStorage.setItem(key, JSON.stringify(this.cartItems()));
-  }
-
   applyCoupon(couponCode: string): void {
     this.appliedCoupon.set(this.couponCatalog.find(couponCode));
   }
@@ -225,13 +228,15 @@ export class Cart {
     this.appliedCoupon.set(null);
   }
   addCartItem(product: ProductModel, quantity: number = 1): void {
+    if (!Number.isSafeInteger(quantity) || quantity < 1) return;
+    quantity = Math.min(quantity, 99);
     this.cartItems.update((items) => {
       const productFind = items.find((p) => p.product.id === product.id);
 
       if (productFind) {
         return items.map((item) => {
           if (item.product.id === product.id) {
-            return { ...item, quantity: item.quantity + quantity };
+            return { ...item, quantity: Math.min(99, item.quantity + quantity) };
           }
           return item;
         });
@@ -266,7 +271,7 @@ export class Cart {
 
       return items.map((item) => {
         if (product.id === item.product.id) {
-          return { ...item, quantity: item.quantity - 1 };
+          return { ...item, quantity: Math.max(1, item.quantity - 1) };
         }
         return item;
       });
@@ -319,42 +324,90 @@ export class Cart {
   });
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const userId = this.auth.currentUserId();
+      if (!this.isBrowser()) return;
 
-      if (!this.isBrowser()) {
+      this.selectedProductIds.set(null);
+      this.appliedCoupon.set(null);
+      this.syncFailed.set(false);
+      if (!userId || !this.token.getAccessToken()) {
+        if (userId) this.migrateGuestCart(userId);
+        this.cartItems.set(this.getStorageCart());
         return;
       }
 
-      if (userId) {
-        this.migrateGuestCart(userId);
-      }
+      const api = this.injector.get(CartApi);
+      const guest = this.getStorageCart(this.guestCartKey);
+      this.cartItems.set([]);
+      this.loading = true;
+      const writes = (this.writes = new Subject<CartItemModel[]>());
+      const saving = writes
+        .pipe(
+          concatMap((items) =>
+            api.save(items).pipe(
+              catchError(() => {
+                this.syncFailed.set(true);
+                return EMPTY;
+              }),
+              // Ignore responses superseded by a more recent edit.
+              map((saved) => ({ items, saved })),
+            ),
+          ),
+        )
+        .subscribe(({ items, saved }) => {
+          if (this.cartItems() === items) this.acceptServerCart(saved);
+        });
 
-      this.cartItems.set(this.getStorageCart());
-
-      this.initializedUserId = userId;
+      let mergeFailed = false;
+      const loading = api
+        .load(guest)
+        .pipe(
+          catchError((error) => {
+            if (!guest.length) throw error;
+            // An unavailable guest product must not block access to the account cart.
+            mergeFailed = true;
+            return api.load([]);
+          }),
+        )
+        .subscribe({
+          next: (items) => {
+            if (guest.length && !mergeFailed) localStorage.removeItem(this.guestCartKey);
+            const addedWhileLoading = untracked(this.cartItems);
+            this.loading = false;
+            this.acceptServerCart(items);
+            this.syncFailed.set(mergeFailed);
+            for (const item of addedWhileLoading) this.addCartItem(item.product, item.quantity);
+          },
+          // Never replace a remote cart if its initial state is unknown.
+          error: () => this.syncFailed.set(true),
+        });
+      onCleanup(() => {
+        loading.unsubscribe();
+        saving.unsubscribe();
+        this.writes = undefined;
+        this.received = undefined;
+        this.loading = false;
+      });
     });
 
     effect(() => {
-      const userId = this.auth.currentUserId();
       const items = this.cartItems();
-
-      if (!this.isBrowser()) {
-        return;
-      }
-
-      if (this.initializedUserId !== userId) {
-        return;
-      }
-
       const key = this.getStorageKey();
+      if (!this.isBrowser() || !key || this.loading) return;
 
-      if (!key) {
-        return;
+      if (this.writes) {
+        if (items !== this.received) this.writes.next(items);
+      } else {
+        localStorage.setItem(key, JSON.stringify(items));
       }
-
-      localStorage.setItem(key, JSON.stringify(items));
     });
+  }
+
+  private acceptServerCart(items: CartItemModel[]) {
+    this.received = items;
+    this.cartItems.set(items);
+    this.syncFailed.set(false);
   }
 
   private isBrowser(): boolean {
