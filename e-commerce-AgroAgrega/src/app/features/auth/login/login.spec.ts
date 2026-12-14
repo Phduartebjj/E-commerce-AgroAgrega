@@ -12,18 +12,26 @@ describe('Login', () => {
   let component: Login;
   let fixture: ComponentFixture<Login>;
   const authMock = {
-    login: vi.fn(),
     setApiSession: vi.fn(),
   };
 
   const authApiMock = {
     loginWithGoogle: vi.fn(),
+    login: vi.fn(),
+  };
+
+  const apiUser = {
+    id: 'user-1',
+    name: 'Cliente API',
+    email: 'cliente@example.com',
+    role: 'USER' as const,
+    avatarPreset: 'farmer',
   };
 
   beforeEach(async () => {
-    authMock.login.mockReset();
     authMock.setApiSession.mockReset();
     authApiMock.loginWithGoogle.mockReset();
+    authApiMock.login.mockReset();
     await TestBed.configureTestingModule({
       imports: [Login],
       providers: [
@@ -124,8 +132,10 @@ describe('Login', () => {
     expect(component.passwordError()).toBe('Informe sua senha.');
   });
 
-  it('deve sanitizar dados, exibir erro e navegar após login', () => {
-    authMock.login.mockReturnValue(false);
+  it('deve sanitizar dados e exibir o erro retornado pela API', () => {
+    authApiMock.login.mockReturnValue(
+      throwError(() => ({ error: { error: { message: 'Credenciais inválidas.' } } })),
+    );
     const event = { preventDefault: vi.fn() } as unknown as SubmitEvent;
     component.loginForm.setValue({
       email: ' Cliente @Example.com ',
@@ -134,11 +144,41 @@ describe('Login', () => {
     });
 
     component.onSubmit(event);
-    expect(authMock.login).toHaveBeenCalledWith('cliente@example.com', 'senha');
-    expect(component.loginError()).toBe('E-mail ou senha inválidos.');
+    expect(authApiMock.login).toHaveBeenCalledWith('cliente@example.com', 'senha');
+    expect(component.loginError()).toBe('Credenciais inválidas.');
+    expect(authMock.setApiSession).not.toHaveBeenCalled();
     component.togglePassword();
     expect(component.showPassword()).toBe(true);
     component.onPasswordInput();
+    expect(component.loginError()).toBe('');
+  });
+
+  it('deve usar mensagem padrão quando a API não responde', () => {
+    authApiMock.login.mockReturnValue(throwError(() => ({ status: 0 })));
+    component.loginForm.setValue({
+      email: 'cliente@example.com',
+      password: 'senha123',
+      remember: false,
+    });
+
+    component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
+
+    expect(component.loginError()).toBe('E-mail ou senha inválidos.');
+  });
+
+  it('deve salvar a sessão da API respeitando o "lembrar de mim"', () => {
+    authApiMock.login.mockReturnValue(
+      of({ success: true, data: { accessToken: 'api-access-token', user: apiUser } }),
+    );
+    component.loginForm.setValue({
+      email: 'cliente@example.com',
+      password: 'senha123',
+      remember: false,
+    });
+
+    component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
+
+    expect(authMock.setApiSession).toHaveBeenCalledWith('api-access-token', apiUser, false);
     expect(component.loginError()).toBe('');
   });
 

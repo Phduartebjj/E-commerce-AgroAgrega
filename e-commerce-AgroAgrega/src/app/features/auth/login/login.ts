@@ -143,7 +143,7 @@ export class Login implements AfterViewInit {
 
         this.loginError.set(
           apiError.error?.error?.message ||
-            'Não foi possível realizar o login com o Google. Tente novamente.',
+          'Não foi possível realizar o login com o Google. Tente novamente.',
         );
       },
     });
@@ -176,15 +176,27 @@ export class Login implements AfterViewInit {
       return;
     }
 
-    const authenticated = this.auth.login(email, password);
+    this.authApi.login(email, password).subscribe({
+      next: (response) => {
+        const { accessToken, user } = response.data;
+        this.auth.setApiSession(accessToken, user, this.loginForm.controls.remember.value);
+        this.router.navigateByUrl(this.lastUrl() || '/');
+      },
+      error: (error: unknown) => {
+        const apiError = error as {
+          error?: {
+            error?: {
+              message?: string;
+            };
+          };
+        };
 
-    if (!authenticated) {
-      this.loginError.set('E-mail ou senha inválidos.');
-
-      return;
-    }
-
-    this.router.navigateByUrl(this.lastUrl() || '/');
+        this.loginError.set(
+          apiError.error?.error?.message ||
+          'Email ou senha inválidos. Tente novamente. ',
+        );
+      }
+    });
   }
 
   togglePassword(): void {

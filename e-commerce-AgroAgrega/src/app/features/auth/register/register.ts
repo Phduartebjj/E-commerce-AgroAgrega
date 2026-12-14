@@ -16,7 +16,8 @@ import {
 } from '@angular/router';
 
 import { Auth } from '@core/services/auth/auth.service';
-
+import { AuthApiService } from '@core/services/auth/auth-api.service';
+// dentro da classe:
 @Component({
   selector: 'app-register',
   imports: [
@@ -30,6 +31,7 @@ export class Register {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
+  private readonly authApi = inject(AuthApiService);
 
   readonly showPassword = signal(false);
   readonly showPasswordConfirmation = signal(false);
@@ -152,25 +154,29 @@ export class Register {
     this.registerForm.controls.email.setValue(email);
     this.registerForm.controls.password.setValue(password);
 
-    const result = this.auth.register(
-      name,
-      email,
-      password,
-    );
+    this.authApi.register(name, email, password).subscribe({
+      next: (response) => {
+        const { accessToken, user } = response.data;
+        this.auth.setApiSession(accessToken, user);
+        this.submitted.set(true);
 
-    if (!result.res) {
-      this.registerError.set(
-        result.message,
-      );
-
-      return;
-    }
-
-    this.submitted.set(true);
-
-    this.router.navigateByUrl(
-      this.lastUrl(),
-    );
+        const returnUrl = this.lastUrl();
+        this.router.navigateByUrl(returnUrl === '/login' ? '/' : returnUrl);
+      },
+      error: (error: unknown) => {
+        const apiError = error as {
+          error?: {
+            error?: {
+              message?: string;
+            };
+          };
+        };
+        this.registerError.set(
+          apiError.error?.error?.message ||
+          'Não foi possível realizar o cadastro. Tente novamente.',
+        );
+      }
+    })
   }
 
   private validateForm(): void {
