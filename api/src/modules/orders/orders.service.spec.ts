@@ -28,7 +28,7 @@ const destination = {
 };
 
 const validDto: CreateOrderDto = {
-  items: [{ productId: 'agro-013', quantity: 2 }],
+  items: [{ productId: productObjectId.toString(), quantity: 2 }],
   shippingAddress: {
     fullName: 'Maria Silva',
     cep: '20000000',
@@ -68,7 +68,6 @@ function makeHarness(
 ) {
   const product = {
     _id: productObjectId,
-    catalogId: 'agro-013',
     title: 'Sensor de Umidade do Solo',
     category: 'Agricultura de Precisão',
     priceCents: 39990,
@@ -245,7 +244,7 @@ describe('OrdersService', () => {
       }),
     );
     expect(productModel.find).toHaveBeenCalledWith({
-      catalogId: { $in: ['agro-013'] },
+      _id: { $in: [productObjectId.toString()] },
       active: true,
     });
     expect(productModel.updateOne).toHaveBeenCalledWith(
@@ -325,7 +324,6 @@ describe('OrdersService', () => {
     const secondProductId = new Types.ObjectId();
     const secondProduct = {
       _id: secondProductId,
-      catalogId: 'agro-014',
       title: 'Produto de Teste',
       category: 'Agricultura',
       priceCents: 20000,
@@ -340,7 +338,6 @@ describe('OrdersService', () => {
         products: [
           {
             _id: productObjectId,
-            catalogId: 'agro-013',
             title: 'Sensor de Umidade do Solo',
             category: 'Agricultura de Precisão',
             priceCents: 39990,
@@ -358,8 +355,8 @@ describe('OrdersService', () => {
       service.createOrder(userId.toString(), {
         ...validDto,
         items: [
-          { productId: 'agro-013', quantity: 2 },
-          { productId: 'agro-014', quantity: 1 },
+          { productId: productObjectId.toString(), quantity: 2 },
+          { productId: secondProductId.toString(), quantity: 1 },
         ],
       }),
     ).rejects.toThrow(ConflictException);
@@ -382,7 +379,7 @@ describe('OrdersService', () => {
     });
     await service.createOrder(userId.toString(), {
       ...validDto,
-      items: [{ productId: 'agro-013', quantity: 1 }],
+      items: [{ productId: productObjectId.toString(), quantity: 1 }],
       couponCode: `AGRO20-${getSaoPauloDateKey()}`,
     });
     const payload = orderCreate.mock.calls[0][0][0] as any;

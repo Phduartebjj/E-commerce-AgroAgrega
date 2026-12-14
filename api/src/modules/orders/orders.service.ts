@@ -91,14 +91,14 @@ export class OrdersService {
 
           const products = await this.productModel
             .find({
-              catalogId: { $in: productIds },
+              _id: { $in: productIds },
               active: true,
             })
             .session(session)
             .exec();
 
-          const productsByCatalogId = new Map(
-            products.map((product) => [product.catalogId, product]),
+          const productsById = new Map(
+            products.map((product) => [product._id.toString(), product]),
           );
 
           let couponDiscountPercent = 0;
@@ -128,7 +128,7 @@ export class OrdersService {
           }> = [];
 
           for (const item of dto.items) {
-            const product = productsByCatalogId.get(item.productId);
+            const product = productsById.get(item.productId);
 
             if (!product) {
               throw new NotFoundException(
