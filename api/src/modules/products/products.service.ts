@@ -18,10 +18,6 @@ const SORT_MAP: Record<ProductSortOption, Record<string, SortOrder>> = {
   'price-desc': { priceCents: -1, _id: 1 },
 };
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 function toProductResponse(doc: LeanProduct) {
   const { _id, __v, ...rest } = doc;
   return {
@@ -66,13 +62,7 @@ export class ProductsService {
     }
 
     if (query.search) {
-      const pattern = new RegExp(escapeRegex(query.search), 'i');
-      filter.$or = [
-        { title: pattern },
-        { description: pattern },
-        { category: pattern },
-        { brand: pattern },
-      ];
+      filter.$text = { $search: query.search };
     }
 
     const skip = (query.page - 1) * query.limit;
