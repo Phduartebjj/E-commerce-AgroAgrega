@@ -26,7 +26,7 @@ export class AuthService {
     private readonly userModel: Model<User>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-  ) { }
+  ) {}
 
   async loginWithGoogle(idToken: string) {
     const googleClientId = this.configService.get<string>('GOOGLE_CLIENT_ID');
@@ -142,12 +142,10 @@ export class AuthService {
       return response;
     }
 
-    const [frontendUrl] = this.configService.getOrThrow<string[]>('FRONTEND_URL');
+    const [frontendUrl] =
+      this.configService.getOrThrow<string[]>('FRONTEND_URL');
 
-    const resetUrl = new URL(
-      '/reset-password',
-      frontendUrl,
-    );
+    const resetUrl = new URL('/reset-password', frontendUrl);
 
     resetUrl.searchParams.set('token', token);
 

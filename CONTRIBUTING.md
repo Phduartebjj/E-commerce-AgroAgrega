@@ -117,4 +117,4 @@ Antes de pedir revisão:
 - [ ] A resposta não devolve dado sensível (senha, CPF, e-mail de outros)?
 - [ ] Rota cara ou pública tem `@Throttle`?
 - [ ] Pacote novo está no `package.json`, e não só no lock?
-- [ ] Erros usam código HTTP certo e não expõem detalhes internos (stackm mensagem do banco)?
+- [ ] Erros usam código HTTP certo e não expõem detalhes internos (stack, mensagem do banco)?

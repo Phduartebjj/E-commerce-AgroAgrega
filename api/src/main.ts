@@ -11,8 +11,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  app.use(helmet())
-  app.useBodyParser('json', { limit: '512kb' })
+  app.use(helmet());
+  app.useBodyParser('json', { limit: '512kb' });
   const config = app.get(ConfigService<Env, true>);
   app.enableCors({
     origin: config.get('FRONTEND_URL', { infer: true }),
