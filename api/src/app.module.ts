@@ -12,6 +12,7 @@ import { AuthModule } from '@modules/auth/auth.module.js';
 import { OrdersModule } from '@modules/orders/orders.module.js';
 import { QuestionsModule } from '@modules/questions/questions.module.js';
 import { ReviewsModule } from '@modules/reviews/reviews.module.js';
+import { PaymentsModule } from '@modules/payments/payments.module.js';
 
 @Module({
   imports: [
@@ -33,6 +34,7 @@ import { ReviewsModule } from '@modules/reviews/reviews.module.js';
     OrdersModule,
     ReviewsModule,
     QuestionsModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
