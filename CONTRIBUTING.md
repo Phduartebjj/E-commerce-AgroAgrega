@@ -15,14 +15,14 @@ Vale para o front (`e-commerce-AgroAgrega/`) e para a API (`api/`).
 
 Sempre em minúsculas, com hífen, e com o número da task quando houver:
 
-| Prefixo | Uso | Exemplo |
-| :--- | :--- | :--- |
-| `feat/` | funcionalidade nova | `feat/t12-products-list` |
-| `fix/` | correção de bug | `fix/cart-total-rounding` |
-| `test/` | só testes | `test/t30-checkout-e2e` |
+| Prefixo     | Uso                                   | Exemplo                        |
+| :---------- | :------------------------------------ | :----------------------------- |
+| `feat/`     | funcionalidade nova                   | `feat/t12-products-list`       |
+| `fix/`      | correção de bug                       | `fix/cart-total-rounding`      |
+| `test/`     | só testes                             | `test/t30-checkout-e2e`        |
 | `refactor/` | reorganização sem mudar comportamento | `refactor/move-models-to-core` |
-| `chore/` | dependências, configuração | `chore/audit-fix` |
-| `docs/` | só documentação | `docs/api-contracts` |
+| `chore/`    | dependências, configuração            | `chore/audit-fix`              |
+| `docs/`     | só documentação                       | `docs/api-contracts`           |
 
 ```bash
 git checkout dev
@@ -55,11 +55,11 @@ Um commit = uma ideia. Evite commits como `update`, `ajustes` ou `wip` no PR fin
 
 PR grande não é revisado de verdade: acima de ~400 linhas o revisor só passa o olho e os bugs passam junto.
 
-| Linhas alteradas | O que acontece |
-| :--- | :--- |
-| até **400** | ideal |
-| 401 a **800** | o CI deixa um aviso; explique no PR por que não deu para dividir |
-| acima de **800** | o CI falha; divida o PR |
+| Linhas alteradas | O que acontece                                                   |
+| :--------------- | :--------------------------------------------------------------- |
+| até **400**      | ideal                                                            |
+| 401 a **800**    | o CI deixa um aviso; explique no PR por que não deu para dividir |
+| acima de **800** | o CI falha; divida o PR                                          |
 
 Não entram na conta: `package-lock.json`, arquivos `.md`, `*.tsbuildinfo` e os dados do seed (`api/src/database/seed/data/`).
 
@@ -108,4 +108,19 @@ Antes de pedir revisão:
 - [ ] Swagger atualizado para endpoints novos ou alterados
 - [ ] Descrição com `Refs #N` ou `Closes #N`
 
-**Revisores:** Igor ou Gustavo Mendonça. É preciso **1 aprovação** para o merge. Quem abriu o PR não aprova o próprio PR.
+---
+
+## 6. Checklist de segurança para recursos por usuário
+
+Antes de criar ou alterar rotas que consultam recursos privados por ID:
+
+- [ ] Obter o usuário exclusivamente do JWT (user.sub), nunca de userId enviado no body ou query.
+- [ ] Consultar recursos privados usando o ID do recurso e o ID do proprietário no mesmo filtro.
+- [ ] Retornar 404 quando o recurso não existir ou pertencer a outra conta; não revelar sua existência com 403.
+- [ ] Criar testes em que o usuário B tenta consultar, atualizar ou excluir recurso do usuário A.
+- [ ] Em recursos aninhados, filtrar pelo usuário proprietário e pelo ID do recurso na mesma operação.
+- [ ] Em favoritos e carrinho, alterar somente o documento vinculado ao usuário autenticado.
+- [ ] Em respostas públicas, usar mapeamento explícito de campos permitidos; nunca expor CPF, e-mail, tokens ou dados privados.
+- [ ] Em webhooks, validar a assinatura antes de processar o evento e manter os segredos somente em variáveis de ambiente.
+- [ ] Garantir idempotência e proteção contra atualizações concorrentes em operações financeiras e mudanças de status.
+      **Revisores:** Igor ou Gustavo Mendonça. É preciso **1 aprovação** para o merge. Quem abriu o PR não aprova o próprio PR.
