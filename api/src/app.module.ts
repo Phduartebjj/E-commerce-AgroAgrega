@@ -18,7 +18,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
   imports: [
     ThrottlerModule.forRoot([{
       ttl: 60_000,
-      limit: 3,
+      limit: 100,
     }]),
     ConfigModule.forRoot({
       isGlobal: true,
