@@ -38,6 +38,32 @@ const mockFindOneWithPassword = (
 };
 
 describe('AuthService', () => {
+  describe('me', () => {
+    it('returns the saved avatar photo and preferences without the password hash', async () => {
+      const { service, userModel } = makeService();
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValue({
+          ...fakeUser,
+          avatarPhoto: 'data:image/jpeg;base64,/9j/',
+          notificationPreferences: {
+            ordersNotification: false,
+            promotionsNotification: true,
+          },
+        }),
+      };
+      userModel.findById.mockReturnValue(query);
+
+      const result = await service.me('user-id-1');
+
+      expect(userModel.findById).toHaveBeenCalledWith('user-id-1');
+      expect(query.select).toHaveBeenCalledWith('-passwordHash +avatarPhoto');
+      expect(result).toHaveProperty('avatarPhoto');
+      expect(result).toHaveProperty('notificationPreferences.ordersNotification', false);
+    });
+  });
+
   describe('register', () => {
     it('cria o usuário com a senha em hash e devolve token', async () => {
       const { service, userModel, jwtService } = makeService();
