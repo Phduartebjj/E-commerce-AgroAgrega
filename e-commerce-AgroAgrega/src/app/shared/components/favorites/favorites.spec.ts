@@ -1,3 +1,4 @@
+import { provideHttpClient } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { FavoritesComponent } from './favorites.component';
@@ -10,6 +11,7 @@ describe('Favorites', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [FavoritesComponent],
+      providers: [provideHttpClient()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(FavoritesComponent);

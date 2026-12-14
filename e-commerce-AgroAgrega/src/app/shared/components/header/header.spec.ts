@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 
 import { Auth } from '@core/services/auth/auth.service';
 import { Cart } from '@core/services/cart/cart.service';
+import { FavoritesService } from '@core/services/favorites/favorites.service';
 import { ProductModel } from '@models/product';
 import { Header } from './header';
 
@@ -11,12 +12,17 @@ import { Header } from './header';
 describe('Header', () => {
   let component: Header;
   let fixture: ComponentFixture<Header>;
+  const reloadFavorites = vi.fn();
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [Header],
       providers: [
         provideRouter([]),
+        {
+          provide: FavoritesService,
+          useValue: { count: () => 0, favorites: signal([]), reload: reloadFavorites },
+        },
         {
           provide: Auth,
           useValue: {
@@ -38,6 +44,13 @@ describe('Header', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('opens the favorites list and refreshes it from the API', () => {
+    fixture.nativeElement.querySelector('.icone-favoritos').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-favorites')).not.toBeNull();
+    expect(reloadFavorites).toHaveBeenCalled();
   });
 
   it('links to the Tourino page immediately after offers', () => {

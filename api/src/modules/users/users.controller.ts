@@ -12,6 +12,7 @@ import { CurrentUser } from '@common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import { productIdParamSchema } from '../products/dto/list-products.dto.js';
 import {
   createAddressSchema,
   updateAddressSchema,
@@ -20,17 +21,40 @@ import {
 } from './dto/address.dto.js';
 import { UsersService } from './users.service.js';
 
-@Controller('users/me/addresses')
+const productIdPipe = new ZodValidationPipe(productIdParamSchema);
+
+@Controller('users/me')
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @Get()
+  @Get('favorites')
+  listFavorites(@CurrentUser() user: JwtPayload) {
+    return this.usersService.listFavorites(user.sub);
+  }
+
+  @Post('favorites/:productId')
+  addFavorite(
+    @CurrentUser() user: JwtPayload,
+    @Param('productId', productIdPipe) productId: string,
+  ) {
+    return this.usersService.updateFavorite(user.sub, productId, true);
+  }
+
+  @Delete('favorites/:productId')
+  removeFavorite(
+    @CurrentUser() user: JwtPayload,
+    @Param('productId', productIdPipe) productId: string,
+  ) {
+    return this.usersService.updateFavorite(user.sub, productId, false);
+  }
+
+  @Get('addresses')
   listAddresses(@CurrentUser() user: JwtPayload) {
     return this.usersService.listAddresses(user.sub);
   }
 
-  @Post()
+  @Post('addresses')
   createAddress(
     @CurrentUser() user: JwtPayload,
     @Body(new ZodValidationPipe(createAddressSchema)) dto: CreateAddressDto,
@@ -38,7 +62,7 @@ export class UsersController {
     return this.usersService.createAddress(user.sub, dto);
   }
 
-  @Patch(':addressId')
+  @Patch('addresses/:addressId')
   updateAddress(
     @CurrentUser() user: JwtPayload,
     @Param('addressId') addressId: string,
@@ -47,7 +71,7 @@ export class UsersController {
     return this.usersService.updateAddress(user.sub, addressId, dto);
   }
 
-  @Delete(':addressId')
+  @Delete('addresses/:addressId')
   deleteAddress(
     @CurrentUser() user: JwtPayload,
     @Param('addressId') addressId: string,
