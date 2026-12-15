@@ -179,4 +179,20 @@ describe('OrderDetails', () => {
     expect(component.order()).toBeUndefined();
     expect(component.error()).toContain('Não foi possível carregar');
   });
+  it('exibe erro quando o cancelamento remoto falha', () => {
+    cancelApiOrder.mockReturnValue(
+      throwError(() => new Error('Falha de cancelamento')),
+    );
+
+    component.cancelOrder(routeId);
+    fixture.detectChanges();
+
+    expect(component.actionError()).toBeTruthy();
+    expect(component.cancelling()).toBe(false);
+
+    const alert = fixture.nativeElement.querySelector('[role="alert"]');
+
+    expect(alert).not.toBeNull();
+    expect(alert.textContent).toContain(component.actionError());
+  });
 });
