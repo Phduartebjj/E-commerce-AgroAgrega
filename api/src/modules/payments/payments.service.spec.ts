@@ -42,7 +42,7 @@ function harness(initial?: Record<string, unknown> | null, token = 'token', fail
   const model = { findOne, findOneAndUpdate, updateOne } as unknown as Model<Order>;
   const config = {
     get: vi.fn((key: string) => key === 'MP_ACCESS_TOKEN' ? token : undefined),
-    getOrThrow: vi.fn(() => 'http://localhost:4200'),
+    getOrThrow: vi.fn(() => ['http://localhost:4200']),
   } as unknown as ConfigService<Env, true>;
   return { service: new PaymentsService(model, config), findOne, findOneAndUpdate, updateOne, getOrder: () => order };
 }
