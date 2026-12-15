@@ -230,7 +230,7 @@ function makeHarness(
       id: 'economic',
       carrier: 'AgroAgrega',
       service: 'Entrega econômica',
-      priceCents: 2187,
+      priceCents: options.shippingCents ?? 2000,
       deliveryDays: { min: 2, max: 4 },
     },
     {
@@ -383,6 +383,7 @@ describe('OrdersService', () => {
     expect(payload.subtotalCents).toBe(79980);
     expect(payload.discountCents).toBe(7998);
     expect(payload.shippingCents).toBe(2000);
+    expect(payload.shippingOption).toBe('economic');
     expect(payload.totalCents).toBe(73982);
     expect(payload.items[0]).toEqual(
       expect.objectContaining({
@@ -420,6 +421,22 @@ describe('OrdersService', () => {
       { session },
     );
     expect(connection.startSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('usa o frete expresso selecionado e recalcula o total no servidor', async () => {
+    const { service, orderCreate, shippingCalculator } = makeHarness();
+
+    await service.createOrder(userId.toString(), {
+      ...validDto,
+      shippingOption: 'express',
+    });
+
+    const payload = orderCreate.mock.calls[0][0][0] as any;
+
+    expect(shippingCalculator.calculateShippingOptions).toHaveBeenCalledTimes(1);
+    expect(payload.shippingCents).toBe(4190);
+    expect(payload.shippingOption).toBe('express');
+    expect(payload.totalCents).toBe(76172);
   });
 
   it('não aplica desconto Pix em pagamento por boleto', async () => {

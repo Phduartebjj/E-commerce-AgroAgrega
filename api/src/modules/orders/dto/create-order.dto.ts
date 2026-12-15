@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { productIdParamSchema } from '../../products/dto/list-products.dto.js';
-import { PAYMENT_METHODS } from '../schemas/order.schema.js';
+import { PAYMENT_METHODS, SHIPPING_OPTIONS } from '../schemas/order.schema.js';
 
 const orderItemInputSchema = z.strictObject({
   productId: productIdParamSchema,
@@ -53,6 +53,8 @@ export const createOrderSchema = z.strictObject({
   shippingAddress: shippingAddressInputSchema,
 
   couponCode: couponCodeInputSchema,
+
+  shippingOption: z.enum(SHIPPING_OPTIONS).optional(),
 
   paymentMethod: z.enum(PAYMENT_METHODS),
 });
