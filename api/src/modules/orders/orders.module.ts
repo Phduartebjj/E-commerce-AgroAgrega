@@ -31,6 +31,6 @@ import { AdminOrdersController } from './admin-orders.controller.js';
     RolesGuard,
     OrdersService,
   ],
-  exports: [MongooseModule],
+  exports: [MongooseModule, OrdersService],
 })
 export class OrdersModule {}
