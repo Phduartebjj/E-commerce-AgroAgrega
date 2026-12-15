@@ -277,10 +277,16 @@
               <p>Escolha a forma preferida para concluir a compra.</p>
               @if (demoPayments) {
                 <p class="payment-demo-notice">Compra de demonstração: use dados fictícios. Nenhuma cobrança será realizada.</p>
+              } @else {
+                <p class="payment-demo-notice">
+                  Você será direcionado ao Mercado Pago Checkout Pro para escolher Pix, boleto ou cartão.
+                  O valor da compra será calculado pela API.
+                </p>
               }
             </div>
           </div>
 
+          @if (demoPayments) {
           <div
             class="payment-option"
             [class.selected]="checkoutForm.controls.paymentMethod.value === PaymentMethod.Pix"
@@ -414,6 +420,36 @@
 
             <span class="payment-badge muted">À vista</span>
           </div>
+          } @else {
+            <div
+              class="payment-option"
+              [class.selected]="checkoutForm.controls.paymentMethod.value === PaymentMethod.MercadoPago"
+              (click)="selectPaymentMethod(PaymentMethod.MercadoPago)"
+            >
+              <div class="payment-option-main">
+                <label class="delivery-radio">
+                  <input
+                    type="radio"
+                    name="paymentMethod"
+                    [value]="PaymentMethod.MercadoPago"
+                    aria-label="Pagar com Mercado Pago Checkout Pro"
+                    (change)="selectPaymentMethod(PaymentMethod.MercadoPago)"
+                    formControlName="paymentMethod"
+                    [checked]="checkoutForm.controls.paymentMethod.value === PaymentMethod.MercadoPago"
+                  />
+                  <span class="radio-mark" aria-hidden="true"></span>
+                </label>
+
+                <div class="payment-text">
+                  <span class="payment-name">Mercado Pago Checkout Pro</span>
+                  <small>Pix, boleto ou cartão na página segura do Mercado Pago</small>
+                </div>
+              </div>
+
+              <span class="payment-badge muted">Checkout seguro</span>
+            </div>
+          }
+
           @if (
             checkoutForm.controls.paymentMethod.touched &&
             checkoutForm.controls.paymentMethod.invalid
@@ -422,7 +458,7 @@
           }
         </div>
 
-        @if (checkoutForm.controls.paymentMethod.value === PaymentMethod.Pix) {
+        @if (demoPayments && checkoutForm.controls.paymentMethod.value === PaymentMethod.Pix) {
           <section class="payment-code-card" aria-labelledby="pix-code-title">
             <div class="payment-code-header">
               <div>
@@ -472,7 +508,7 @@
             <p class="copy-feedback" aria-live="polite">{{ paymentCodeFeedback }}</p>
           </section>
         }
-        @if (checkoutForm.controls.paymentMethod.value === PaymentMethod.Boleto) {
+        @if (demoPayments && checkoutForm.controls.paymentMethod.value === PaymentMethod.Boleto) {
           <section class="payment-code-card" aria-labelledby="boleto-code-title">
             <div class="payment-code-header">
               <div>
@@ -518,8 +554,11 @@
           </section>
         }
         @if (
-          checkoutForm.controls.paymentMethod.value === PaymentMethod.CreditCard ||
-          checkoutForm.controls.paymentMethod.value === PaymentMethod.DebitCard
+          demoPayments &&
+          (
+            checkoutForm.controls.paymentMethod.value === PaymentMethod.CreditCard ||
+            checkoutForm.controls.paymentMethod.value === PaymentMethod.DebitCard
+          )
         ) {
           <div class="card-form card-group">
             <div class="form-group">

@@ -1,26 +1,17 @@
-import { inject, Injectable, InjectionToken } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, throwError, timeout } from 'rxjs';
+import { inject, Injectable, InjectionToken } from '@angular/core';
+import { map, Observable, throwError, timeout } from 'rxjs';
 
-// Provide the server URL in app.config.ts when using a payment backend.
-// With no provider the project runs its local demonstration checkout.
+import type { ApiSuccessResponse } from '@core/models/api-response.model';
+
 export const PAYMENT_API_URL = new InjectionToken<string>('PAYMENT_API_URL', {
-  providedIn: 'root', factory: () => '',
+  providedIn: 'root',
+  factory: () => '',
 });
 
 export interface PaymentResponse {
-  id: string;
-  status: string;
-  checkoutUrl: string;
-  totalAmount: string;
-}
-
-export interface PaymentStatusResponse {
-  id: string;
-  status: string;
-  statusDetail: string;
-  totalAmount: string;
-  totalPaidAmount: number;
+  preferenceId: string;
+  init_point: string;
 }
 
 @Injectable({
@@ -28,21 +19,36 @@ export interface PaymentStatusResponse {
 })
 export class PaymentApiService {
   private readonly http = inject(HttpClient);
+  private readonly apiUrl = inject(PAYMENT_API_URL).replace(/\/+$/, '');
 
-  private readonly apiUrl = inject(PAYMENT_API_URL);
   readonly enabled = Boolean(this.apiUrl);
 
-  criarPedidoTeste(totalAmount: number): Observable<PaymentResponse> {
-    if (!this.enabled) return throwError(() => new Error('Pagamento externo não configurado.'));
-    return this.http.post<PaymentResponse>(this.apiUrl, {
-      totalAmount,
-    }).pipe(timeout(15000));
-  }
+  createPreference(orderId: string): Observable<PaymentResponse> {
+    if (!this.enabled) {
+      return throwError(
+        () => new Error('Pagamento externo não configurado.'),
+      );
+    }
 
-  consultarPedido(orderId: string): Observable<PaymentStatusResponse> {
-    if (!this.enabled) return throwError(() => new Error('Pagamento externo não configurado.'));
-    return this.http.get<PaymentStatusResponse>(
-      `${this.apiUrl}/${orderId}`,
-    ).pipe(timeout(10000));
+    return this.http
+      .post<ApiSuccessResponse<PaymentResponse>>(
+        `${this.apiUrl}/${encodeURIComponent(orderId)}`,
+        {},
+      )
+      .pipe(
+        timeout(15000),
+        map(({ success, data }) => {
+          if (
+            success !== true ||
+            typeof data?.preferenceId !== 'string' ||
+            typeof data.init_point !== 'string' ||
+            new URL(data.init_point).protocol !== 'https:'
+          ) {
+            throw new Error('Resposta inválida ao iniciar o pagamento.');
+          }
+
+          return data;
+        }),
+      );
   }
 }

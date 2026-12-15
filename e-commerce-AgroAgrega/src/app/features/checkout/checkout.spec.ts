@@ -99,6 +99,8 @@ describe('Checkout', () => {
   let authenticated: boolean;
 
   let createApiOrder: ReturnType<typeof vi.fn>;
+  let createPreference: ReturnType<typeof vi.fn>;
+  let paymentApiEnabled: boolean;
   let quoteCart: ReturnType<typeof vi.fn>;
   let removeCoupon: ReturnType<typeof vi.fn>;
   let removeSelectedItems: ReturnType<typeof vi.fn>;
@@ -111,8 +113,15 @@ describe('Checkout', () => {
     cartItems = signal<CartItemModel[]>([]);
     activeCoupon = signal<CouponModel | null>(null);
     authenticated = true;
+    paymentApiEnabled = false;
 
     createApiOrder = vi.fn(() => of(makeOrder()));
+    createPreference = vi.fn(() =>
+      of({
+        preferenceId: 'preference-123',
+        init_point: 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123',
+      }),
+    );
     quoteCart = vi.fn(() => of(SHIPPING_OPTIONS));
     removeCoupon = vi.fn(() => activeCoupon.set(null));
     removeSelectedItems = vi.fn(() => cartItems.set([]));
@@ -183,8 +192,10 @@ describe('Checkout', () => {
         {
           provide: PaymentApiService,
           useValue: {
-            enabled: false,
-            criarPedidoTeste: vi.fn(),
+            get enabled() {
+              return paymentApiEnabled;
+            },
+            createPreference,
           },
         },
         {
@@ -230,6 +241,16 @@ describe('Checkout', () => {
     });
 
     component.selectPaymentMethod(OrderPaymentMethod.Pix);
+    fixture.detectChanges();
+  }
+
+  async function enableIntegratedPayment(): Promise<void> {
+    fixture.destroy();
+    paymentApiEnabled = true;
+    fixture = TestBed.createComponent(CheckoutComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
     fixture.detectChanges();
   }
 
@@ -312,6 +333,113 @@ describe('Checkout', () => {
     expect(quoteCart).not.toHaveBeenCalled();
     expect(component.shippingOptions()).toHaveLength(0);
     expect(component.shippingError()).toContain('produto demonstrativo');
+  });
+
+  it('cria um pedido Mercado Pago e redireciona após gerar a preferência', async () => {
+    await enableIntegratedPayment();
+    prepareValidCheckout();
+    component.selectPaymentMethod(OrderPaymentMethod.MercadoPago);
+
+    const redirect = vi
+      .spyOn(component, 'redirectToPayment')
+      .mockImplementation(() => {});
+
+    component.finishOrder();
+
+    expect(createApiOrder).toHaveBeenCalledOnce();
+    expect(createApiOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentMethod: OrderPaymentMethod.MercadoPago,
+        items: [
+          {
+            productId: API_PRODUCT.id,
+            quantity: 2,
+          },
+        ],
+      }),
+    );
+    expect(createApiOrder.mock.calls[0][0]).not.toHaveProperty('total');
+    expect(createPreference).toHaveBeenCalledWith(makeOrder().id);
+    expect(redirect).toHaveBeenCalledWith(
+      'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123',
+    );
+    expect(removeCoupon).toHaveBeenCalledOnce();
+    expect(removeSelectedItems).toHaveBeenCalledOnce();
+    expect(cartItems()).toHaveLength(0);
+    expect(localCreateOrder).not.toHaveBeenCalled();
+  });
+
+  it('reutiliza o pedido quando a criação da preferência falha', async () => {
+    await enableIntegratedPayment();
+    prepareValidCheckout();
+    component.selectPaymentMethod(OrderPaymentMethod.MercadoPago);
+
+    createPreference
+      .mockReturnValueOnce(
+        throwError(() => ({
+          error: {
+            error: {
+              message: 'Pagamento temporariamente indisponível.',
+            },
+          },
+        })),
+      )
+      .mockReturnValue(
+        of({
+          preferenceId: 'preference-123',
+          init_point: 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123',
+        }),
+      );
+
+    component.finishOrder();
+
+    expect(createApiOrder).toHaveBeenCalledOnce();
+    expect(createPreference).toHaveBeenCalledOnce();
+    expect(cartItems()).toHaveLength(1);
+    expect(removeCoupon).not.toHaveBeenCalled();
+    expect(removeSelectedItems).not.toHaveBeenCalled();
+    expect(component.checkoutError).toContain(
+      'Pagamento temporariamente indisponível.',
+    );
+
+    const redirect = vi
+      .spyOn(component, 'redirectToPayment')
+      .mockImplementation(() => {});
+
+    component.finishOrder();
+
+    expect(createApiOrder).toHaveBeenCalledOnce();
+    expect(createPreference).toHaveBeenCalledTimes(2);
+    expect(createPreference).toHaveBeenLastCalledWith(makeOrder().id);
+    expect(redirect).toHaveBeenCalledOnce();
+    expect(removeCoupon).toHaveBeenCalledOnce();
+    expect(removeSelectedItems).toHaveBeenCalledOnce();
+    expect(cartItems()).toHaveLength(0);
+  });
+
+  it('não solicita preferência quando a API rejeita a criação do pedido', async () => {
+    await enableIntegratedPayment();
+    prepareValidCheckout();
+    component.selectPaymentMethod(OrderPaymentMethod.MercadoPago);
+
+    createApiOrder.mockReturnValue(
+      throwError(() => ({
+        error: {
+          error: {
+            message: 'Estoque insuficiente.',
+          },
+        },
+      })),
+    );
+
+    component.finishOrder();
+
+    expect(createApiOrder).toHaveBeenCalledOnce();
+    expect(createPreference).not.toHaveBeenCalled();
+    expect(cartItems()).toHaveLength(1);
+    expect(removeCoupon).not.toHaveBeenCalled();
+    expect(removeSelectedItems).not.toHaveBeenCalled();
+    expect(component.checkoutError).toContain('Estoque insuficiente');
   });
 
   it('cria um pedido pela API e limpa o carrinho somente após o sucesso', () => {

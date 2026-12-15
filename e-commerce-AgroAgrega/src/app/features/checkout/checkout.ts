@@ -20,17 +20,16 @@ import {
   AbstractControl,
   ValidationErrors,
 } from '@angular/forms';
-import { finalize, Subscription } from 'rxjs';
+import { finalize, of, Subscription, switchMap, tap } from 'rxjs';
 import { Router, RouterLink } from '@angular/router';
 
 import { Cart } from '../../core/services/cart/cart.service';
 import { PrecoFormatadoPipe } from '../../shared/pipes/preco-formatado-pipe';
-import { OrderService } from '@core/services/order/order.service';
 import { OrdersApiService } from '@core/services/order/orders-api.service';
 import { ShippingService } from '@core/services/shipping/shipping.service';
 import { PaymentApiService } from '@core/services/payment-api.service';
 import { CepService } from '@core/services/cep/cep';
-import { OrderPaymentMethod, OrderStatus } from '@models/order';
+import { OrderPaymentMethod } from '@models/order';
 import { AddressModel } from '@models/address.model';
 import type { ShippingOption, ShippingOptionId } from '@models/shipping';
 import { Auth } from '@core/services/auth/auth.service';
@@ -46,7 +45,6 @@ import { AddressService } from '@core/services/address/address.service';
 export class CheckoutComponent {
   private cart = inject(Cart);
   private readonly cepService = inject(CepService);
-  private orderService = inject(OrderService);
   private readonly ordersApiService = inject(OrdersApiService);
   private readonly shippingService = inject(ShippingService);
   private readonly paymentApiService = inject(PaymentApiService);
@@ -58,6 +56,7 @@ export class CheckoutComponent {
   readonly demoPayments = !this.paymentApiService.enabled;
   submitting = false;
   checkoutError = '';
+  private pendingPaymentOrderId: string | null = null;
 
   readonly PaymentMethod = OrderPaymentMethod;
   readonly router = inject(Router);
@@ -376,8 +375,8 @@ export class CheckoutComponent {
   }
 
   get paymentDiscountValue(): number {
-    return this.checkoutForm.controls.paymentMethod.value ===
-      OrderPaymentMethod.Pix
+    return this.demoPayments &&
+      this.checkoutForm.controls.paymentMethod.value === OrderPaymentMethod.Pix
       ? this.cart.selectedPixDiscount()
       : 0;
   }
@@ -580,6 +579,12 @@ export class CheckoutComponent {
     );
   }
 
+  redirectToPayment(url: string): void {
+    if (isPlatformBrowser(this.platformId)) {
+      window.location.href = url;
+    }
+  }
+
   finishOrder(): void {
     if (this.submitting) return;
 
@@ -622,12 +627,6 @@ export class CheckoutComponent {
       return;
     }
 
-    if (paymentMethod === OrderPaymentMethod.MercadoPago) {
-      this.checkoutError =
-        'O pagamento Mercado Pago depende da integração da tarefa T25.';
-      return;
-    }
-
     const address: AddressModel = {
       id: crypto.randomUUID(),
       fullName: this.checkoutForm.controls.fullName.value,
@@ -640,20 +639,39 @@ export class CheckoutComponent {
       complement: this.checkoutForm.controls.complement.value,
     };
 
-    const customerName =
-      this.checkoutForm.controls.fullName.value.trim() ||
-      this.auth.getName() ||
-      'Cliente';
+    if (paymentMethod === OrderPaymentMethod.MercadoPago) {
+      if (!this.paymentApiService.enabled) {
+        this.checkoutError =
+          'O pagamento Mercado Pago está temporariamente indisponível.';
+        return;
+      }
 
-    if (
-      paymentMethod === OrderPaymentMethod.CreditCard &&
-      !this.demoPayments
-    ) {
+      const couponCode = this.cart.coupon()?.code;
+
+      const orderRequest = this.pendingPaymentOrderId
+        ? of({ id: this.pendingPaymentOrderId })
+        : this.ordersApiService
+            .createOrder({
+              items: selectedItems.map((item) => ({
+                productId: item.product.id,
+                quantity: item.quantity,
+              })),
+              shippingAddress: address,
+              shippingOption: shippingOption.id,
+              ...(couponCode ? { couponCode } : {}),
+              paymentMethod: OrderPaymentMethod.MercadoPago,
+            });
+
       this.submitting = true;
 
-      this.paymentApiService
-        .criarPedidoTeste(this.totalValue)
+      orderRequest
         .pipe(
+          tap((order) => {
+            this.pendingPaymentOrderId = order.id;
+          }),
+          switchMap((order) =>
+            this.paymentApiService.createPreference(order.id),
+          ),
           takeUntilDestroyed(this.destroyRef),
           finalize(() => {
             this.submitting = false;
@@ -662,26 +680,17 @@ export class CheckoutComponent {
         )
         .subscribe({
           next: (payment) => {
-            this.orderService.createOrder(
-              selectedItems,
-              customerName,
-              this.cart.selectedSubtotal(),
-              this.discountTotalValue,
-              shippingOption.price,
-              paymentMethod,
-              address,
-              OrderStatus.Pending,
-              payment.id,
-            );
-
+            this.pendingPaymentOrderId = null;
             this.cart.removeCoupon();
             this.cart.removeSelectedItems();
-
-            window.location.href = payment.checkoutUrl;
+            this.redirectToPayment(payment.init_point);
           },
-          error: () => {
-            this.checkoutError =
-              'Não foi possível iniciar o pagamento. Seu carrinho foi preservado. Tente novamente.';
+          error: (error: unknown) => {
+            this.checkoutError = getCheckoutApiErrorMessage(
+              error,
+              'Não foi possível iniciar o pagamento. O pedido permanece pendente e seu carrinho foi preservado. Tente novamente.',
+            );
+            this.changeDetector.markForCheck();
           },
         });
 
@@ -725,7 +734,10 @@ export class CheckoutComponent {
 }
 
 
-function getCheckoutApiErrorMessage(error: unknown): string {
+function getCheckoutApiErrorMessage(
+  error: unknown,
+  fallback = 'Não foi possível criar o pedido. Seu carrinho foi preservado. Tente novamente.',
+): string {
   if (typeof error === 'object' && error !== null && 'error' in error) {
     const response = error.error;
 
@@ -751,7 +763,7 @@ function getCheckoutApiErrorMessage(error: unknown): string {
 
   return error instanceof Error && error.message
     ? error.message
-    : 'Não foi possível criar o pedido. Seu carrinho foi preservado. Tente novamente.';
+    : fallback;
 }
 
 function nameNoSpecialChars(

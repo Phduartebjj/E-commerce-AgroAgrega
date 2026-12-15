@@ -20,8 +20,8 @@
   </header>
   @if (paymentStatus === 'success') {
     <div class="payment-feedback payment-success" role="status">
-      <strong>Pagamento aprovado!</strong>
-      <span>Seu pagamento foi confirmado pelo Mercado Pago.</span>
+      <strong>Retorno do Mercado Pago recebido.</strong>
+      <span>O status do pedido será atualizado quando a API confirmar o pagamento.</span>
     </div>
   }
   @if (paymentStatus === 'pending') {
