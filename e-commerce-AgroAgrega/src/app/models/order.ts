@@ -1,6 +1,8 @@
 import { AddressModel } from './address.model';
+import type { ShippingOptionId } from './shipping';
 
 export interface OrderModel {
+  shippingOption?: ShippingOptionId;
   id: string;
   mercadoPagoPreferenceId?: string;
   userId: string;
@@ -13,7 +15,7 @@ export interface OrderModel {
   status: OrderStatus;
   createdAt: string;
   paymentMethod: OrderPaymentMethod;
-  address: AddressModel;
+  address: Omit<AddressModel, 'id'>;
 }
 
 export enum OrderStatus {

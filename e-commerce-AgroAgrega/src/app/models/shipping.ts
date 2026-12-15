@@ -1,5 +1,7 @@
+export type ShippingOptionId = 'economic' | 'express';
+
 export interface ShippingOption {
-  id: string;
+  id: ShippingOptionId;
   carrier: string;
   service: string;
   price: number;
