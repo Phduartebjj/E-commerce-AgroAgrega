@@ -6,8 +6,14 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { Cart } from '../../core/services/cart/cart.service';
-import { ProductService } from '../../core/services/product/product.service';
+import {
+  ProductQuestionRecord,
+  ProductReviewRecord,
+  ProductService,
+} from '../../core/services/product/product.service';
 import { ProductCategory, ProductModel } from '../../models/product';
+import { Auth } from '../../core/services/auth/auth.service';
+import { TokenAuth } from '../../core/services/auth/token.service';
 import { getPartnerStoreLogo } from '../../shared/constants/partner-stores';
 import {
   calculateDiscountPercent,
@@ -27,8 +33,10 @@ interface ProductReview {
 }
 
 interface ProductQuestion {
+  id?: string;
+  author?: string;
   question: string;
-  answer: string;
+  answer?: string;
 }
 
 interface ProductSpecification {
@@ -125,6 +133,8 @@ const CATEGORY_DETAILS: Record<ProductCategory, CategoryDetailProfile> = {
 export class ProductDetails implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly productService = inject(ProductService);
+  private readonly auth = inject(Auth);
+  private readonly tokenAuth = inject(TokenAuth);
   private readonly cart = inject(Cart);
   private readonly shipping = inject(ShippingService);
   private readonly changeDetector = inject(ChangeDetectorRef);
@@ -137,6 +147,11 @@ export class ProductDetails implements OnInit {
   private notificationId = 0;
   private baseReviewCount = 0;
   private submittedReviewCount = 0;
+  private questionTotal = 0;
+  private reviewPage = 1;
+  private questionPage = 1;
+  private feedbackLoadId = 0;
+  private ratingDistribution: Record<number, number> = {};
 
   id: string | null = null;
   product: ProductModel | undefined;
@@ -151,8 +166,13 @@ export class ProductDetails implements OnInit {
   questions: ProductQuestion[] = [];
   selectedRating = 0;
   reviewText = '';
+  reviewFeedback = '';
   questionText = '';
   questionFeedback = '';
+  reviewsLoading = false;
+  questionsLoading = false;
+  reviewSubmitting = false;
+  questionSubmitting = false;
   followingStore = false;
   modal: ProductModal | null = null;
   presentationPlaying = true;
@@ -183,7 +203,10 @@ export class ProductDetails implements OnInit {
         this.zoomOpen = false;
         this.activeSection = 'description';
         this.questionText = '';
+        this.reviewText = '';
+        this.reviewFeedback = '';
         this.questionFeedback = '';
+        this.selectedRating = 0;
         this.followingStore = false;
         this.modal = null;
         this.showAllImages = false;
@@ -218,6 +241,9 @@ export class ProductDetails implements OnInit {
   }
 
   get isReferenceProduct(): boolean { return this.product?.id === REFERENCE_PRODUCT.id; }
+  get isApiProduct(): boolean { return Boolean(this.product && /^[0-9a-f]{24}$/i.test(this.product.id)); }
+  get hasMoreReviews(): boolean { return this.reviews.length < this.baseReviewCount; }
+  get hasMoreQuestions(): boolean { return this.questions.length < this.questionTotal; }
   get displayBrand(): string { return this.isReferenceProduct ? REFERENCE_PRODUCT.brand : this.brandLabel; }
   get displaySku(): string { return this.isReferenceProduct ? REFERENCE_PRODUCT.sku : this.product?.id ?? ''; }
   get displayCategory(): string { return this.isReferenceProduct ? 'Fertilizantes' : this.product?.category ?? ''; }
@@ -535,8 +561,55 @@ export class ProductDetails implements OnInit {
     const text = this.reviewText.trim();
     if (!this.product || this.selectedRating < 1 || !text) return;
 
+    if (this.isApiProduct) {
+      if (!this.tokenAuth.getAccessToken()) {
+        this.reviewFeedback = 'Entre na sua conta para enviar uma avaliação.';
+        return;
+      }
+
+      this.reviewSubmitting = true;
+      this.reviewFeedback = '';
+      this.productService
+        .createProductReview(this.product.id, { stars: this.selectedRating, text })
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: ({ review, product }) => {
+            const mappedReview = this.mapApiReview(review);
+            this.reviews.unshift(mappedReview);
+            this.baseReviewCount = product.reviewCount;
+            this.ratingDistribution[review.stars] =
+              (this.ratingDistribution[review.stars] ?? 0) + 1;
+            this.product = {
+              ...this.product!,
+              rating: product.rating,
+              reviewCount: product.reviewCount,
+            };
+            this.productService.applyReviewSummary(
+              this.product.id,
+              review,
+              product.rating,
+              product.reviewCount,
+            );
+            this.selectedRating = 0;
+            this.reviewText = '';
+            this.reviewSubmitting = false;
+            this.reviewFeedback = 'Avaliação enviada com sucesso.';
+            this.changeDetector.markForCheck();
+          },
+          error: (error: unknown) => {
+            this.reviewSubmitting = false;
+            this.reviewFeedback = this.getFeedbackError(
+              error,
+              'Não foi possível enviar sua avaliação.',
+            );
+            this.changeDetector.markForCheck();
+          },
+        });
+      return;
+    }
+
     const review: ProductReview = {
-      author: 'Cliente AgroAgrega',
+      author: this.auth.getName() || 'Cliente AgroAgrega',
       stars: this.selectedRating,
       text,
       createdAt: new Date().toLocaleDateString('pt-BR'),
@@ -548,11 +621,45 @@ export class ProductDetails implements OnInit {
     this.productService.addReview(this.product.id, review);
     this.selectedRating = 0;
     this.reviewText = '';
+    this.reviewFeedback = 'Avaliação salva neste navegador.';
   }
 
   submitQuestion(): void {
     const question = this.questionText.trim();
     if (!this.product || !question || question.length > 300) return;
+
+    if (this.isApiProduct) {
+      if (!this.tokenAuth.getAccessToken()) {
+        this.questionFeedback = 'Entre na sua conta para enviar uma pergunta.';
+        return;
+      }
+
+      this.questionSubmitting = true;
+      this.questionFeedback = '';
+      this.productService
+        .createProductQuestion(this.product.id, { text: question })
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (createdQuestion) => {
+            this.questions.unshift(this.mapApiQuestion(createdQuestion));
+            this.questionTotal += 1;
+            this.openQuestionIndex = 0;
+            this.questionText = '';
+            this.questionSubmitting = false;
+            this.questionFeedback = 'Pergunta enviada com sucesso.';
+            this.changeDetector.markForCheck();
+          },
+          error: (error: unknown) => {
+            this.questionSubmitting = false;
+            this.questionFeedback = this.getFeedbackError(
+              error,
+              'Não foi possível enviar sua pergunta.',
+            );
+            this.changeDetector.markForCheck();
+          },
+        });
+      return;
+    }
 
     const entry = {
       question,
@@ -572,6 +679,7 @@ export class ProductDetails implements OnInit {
 
   get reviewAverage(): number {
     if (!this.product) return 0;
+    if (this.isApiProduct) return this.product.rating;
     if (this.submittedReviewCount === 0) return this.product.rating;
 
     const submittedTotal = this.reviews
@@ -581,11 +689,13 @@ export class ProductDetails implements OnInit {
   }
 
   get reviewCount(): number {
+    if (this.isApiProduct) return this.baseReviewCount;
     return this.baseReviewCount + this.submittedReviewCount;
   }
 
   getRatingCount(stars: number): number {
     if (!this.product || stars < 1 || stars > 5) return 0;
+    if (this.isApiProduct) return this.ratingDistribution[stars] ?? 0;
 
     const ratios =
       this.isReferenceProduct ? [0.01, 0.02, 0.07, 0.18, 0.72] : this.product.rating >= 4.8
@@ -604,10 +714,89 @@ export class ProductDetails implements OnInit {
     return this.reviewCount === 0 ? 0 : (this.getRatingCount(stars) / this.reviewCount) * 100;
   }
 
+  loadMoreReviews(): void {
+    if (!this.product || !this.isApiProduct || !this.hasMoreReviews || this.reviewsLoading) {
+      return;
+    }
+
+    const productId = this.product.id;
+    const nextPage = this.reviewPage + 1;
+    this.reviewsLoading = true;
+    this.productService
+      .getProductReviews(productId, nextPage)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          if (this.product?.id !== productId) return;
+          this.reviews = [...this.reviews, ...page.items.map((review) => this.mapApiReview(review))];
+          this.reviewPage = page.page;
+          this.reviewsLoading = false;
+          this.changeDetector.markForCheck();
+        },
+        error: (error: unknown) => {
+          this.reviewsLoading = false;
+          this.reviewFeedback = this.getFeedbackError(
+            error,
+            'Não foi possível carregar mais avaliações.',
+          );
+          this.changeDetector.markForCheck();
+        },
+      });
+  }
+
+  loadMoreQuestions(): void {
+    if (!this.product || !this.isApiProduct || !this.hasMoreQuestions || this.questionsLoading) {
+      return;
+    }
+
+    const productId = this.product.id;
+    const nextPage = this.questionPage + 1;
+    this.questionsLoading = true;
+    this.productService
+      .getProductQuestions(productId, nextPage)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          if (this.product?.id !== productId) return;
+          this.questions = [...this.questions, ...page.items.map((question) => this.mapApiQuestion(question))];
+          this.questionPage = page.page;
+          this.questionsLoading = false;
+          this.changeDetector.markForCheck();
+        },
+        error: (error: unknown) => {
+          this.questionsLoading = false;
+          this.questionFeedback = this.getFeedbackError(
+            error,
+            'Não foi possível carregar mais perguntas.',
+          );
+          this.changeDetector.markForCheck();
+        },
+      });
+  }
+
   private loadProductExperience(): void {
+    this.feedbackLoadId += 1;
+    this.reviewsLoading = false;
+    this.questionsLoading = false;
     if (!this.product) {
       this.reviews = [];
       this.questions = [];
+      this.baseReviewCount = 0;
+      this.questionTotal = 0;
+      this.ratingDistribution = {};
+      return;
+    }
+
+    if (this.isApiProduct) {
+      this.baseReviewCount = this.product.reviewCount ?? 0;
+      this.submittedReviewCount = 0;
+      this.questionTotal = 0;
+      this.reviewPage = 1;
+      this.questionPage = 1;
+      this.ratingDistribution = {};
+      this.reviews = [];
+      this.questions = [];
+      this.loadApiProductExperience(this.product.id, this.feedbackLoadId);
       return;
     }
 
@@ -615,6 +804,7 @@ export class ProductDetails implements OnInit {
       ? REFERENCE_PRODUCT.reviewCount
       : this.product.reviewCount ?? Math.max(18, (this.product.weeklySales ?? 12) * 4);
     this.submittedReviewCount = 0;
+    this.questionTotal = 0;
 
     this.reviews = this.product.reviews?.length
       ? this.product.reviews.map((review) => ({
@@ -665,6 +855,87 @@ export class ProductDetails implements OnInit {
       },
     ];
     this.questions = [...this.readSavedQuestions(), ...commonQuestions];
+    this.questionTotal = this.questions.length;
+  }
+
+  private loadApiProductExperience(productId: string, loadId: number): void {
+    this.reviewsLoading = true;
+    this.questionsLoading = true;
+
+    this.productService
+      .getProductReviews(productId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          if (this.product?.id !== productId || this.feedbackLoadId !== loadId) return;
+          this.reviews = page.items.map((review) => this.mapApiReview(review));
+          this.baseReviewCount = page.total;
+          this.ratingDistribution = Object.fromEntries(
+            page.ratingDistribution.map(({ stars, count }) => [stars, count]),
+          );
+          this.reviewsLoading = false;
+          this.changeDetector.markForCheck();
+        },
+        error: (error: unknown) => {
+          if (this.feedbackLoadId !== loadId) return;
+          this.reviewsLoading = false;
+          this.reviewFeedback = this.getFeedbackError(
+            error,
+            'Não foi possível carregar as avaliações.',
+          );
+          this.changeDetector.markForCheck();
+        },
+      });
+
+    this.productService
+      .getProductQuestions(productId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          if (this.product?.id !== productId || this.feedbackLoadId !== loadId) return;
+          this.questions = page.items.map((question) => this.mapApiQuestion(question));
+          this.questionTotal = page.total;
+          this.questionsLoading = false;
+          this.changeDetector.markForCheck();
+        },
+        error: (error: unknown) => {
+          if (this.feedbackLoadId !== loadId) return;
+          this.questionsLoading = false;
+          this.questionFeedback = this.getFeedbackError(
+            error,
+            'Não foi possível carregar as perguntas.',
+          );
+          this.changeDetector.markForCheck();
+        },
+      });
+  }
+
+  private mapApiReview(review: ProductReviewRecord): ProductReview {
+    return {
+      author: review.authorName,
+      stars: review.stars,
+      text: review.text,
+      createdAt: new Date(review.createdAt).toLocaleDateString('pt-BR'),
+      verified: false,
+    };
+  }
+
+  private mapApiQuestion(question: ProductQuestionRecord): ProductQuestion {
+    return {
+      id: question.id,
+      author: question.authorName,
+      question: question.text,
+      answer: question.answer?.text,
+    };
+  }
+
+  private getFeedbackError(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse) {
+      const message = error.error?.error?.message;
+      if (typeof message === 'string') return message;
+      if (error.status === 401) return 'Entre na sua conta para continuar.';
+    }
+    return error instanceof Error ? error.message : fallback;
   }
 
   private get questionStorageKey(): string {

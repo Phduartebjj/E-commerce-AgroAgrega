@@ -107,10 +107,10 @@ Prefixo `/api/v1` omitido. 🔒 = exige login · 👑 = exige `ADMIN`.
 
 | Método | Rota | Observação |
 | :--- | :--- | :--- |
-| GET | `/products/:id/reviews` | lista paginada |
-| POST | `/products/:id/reviews` 🔒 | `{ stars (1-5), text }`; recalcula `rating` do produto |
-| GET | `/products/:id/questions` | lista paginada |
-| POST | `/products/:id/questions` 🔒 | `{ text }` |
+| GET | `/products/:id/reviews` | lista paginada (`page`, `limit`; padrão 1 e 10, máximo 100), inclui distribuição por estrelas |
+| POST | `/products/:id/reviews` 🔒 | `{ stars (1-5), text (10-1000 caracteres) }`; uma avaliação por usuário; retorna avaliação e resumo atualizado de nota e quantidade |
+| GET | `/products/:id/questions` | lista paginada (`page`, `limit`; padrão 1 e 10, máximo 100) |
+| POST | `/products/:id/questions` 🔒 | `{ text (1-500 caracteres) }` |
 
 ### Users/me (T19, T20, T21) - Yuri
 
