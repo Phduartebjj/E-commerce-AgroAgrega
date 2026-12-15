@@ -111,6 +111,24 @@ describe('createOrderSchema', () => {
     ).toBe(false);
   });
 
+  it('aceita a opção de entrega expressa', () => {
+    const result = createOrderSchema.safeParse({
+      ...validOrder,
+      shippingOption: 'express',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejeita modalidade de entrega desconhecida', () => {
+    const result = createOrderSchema.safeParse({
+      ...validOrder,
+      shippingOption: 'overnight',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
   it('rejeita pagamento inválido', () => {
     expect(
       createOrderSchema.safeParse({

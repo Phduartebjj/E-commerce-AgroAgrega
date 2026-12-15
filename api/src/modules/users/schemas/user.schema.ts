@@ -20,6 +20,35 @@ export const AVATAR_PRESETS = [
 ] as const;
 export type AvatarPreset = (typeof AVATAR_PRESETS)[number];
 
+export const AVATAR_PHOTO_MAX_BYTES = 200 * 1024;
+export const AVATAR_PHOTO_DATA_URL_PREFIX = 'data:image/jpeg;base64,';
+export const AVATAR_PHOTO_MAX_DATA_URL_LENGTH =
+  AVATAR_PHOTO_DATA_URL_PREFIX.length +
+  4 * Math.ceil(AVATAR_PHOTO_MAX_BYTES / 3);
+
+export function isValidAvatarPhotoDataUrl(value: string): boolean {
+  if (
+    !value.startsWith(AVATAR_PHOTO_DATA_URL_PREFIX) ||
+    value.length > AVATAR_PHOTO_MAX_DATA_URL_LENGTH
+  ) {
+    return false;
+  }
+
+  const encoded = value.slice(AVATAR_PHOTO_DATA_URL_PREFIX.length);
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+    return false;
+  }
+
+  const bytes = Buffer.from(encoded, 'base64');
+  return (
+    bytes.length >= 3 &&
+    bytes.length <= AVATAR_PHOTO_MAX_BYTES &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  );
+}
+
 @Schema({ _id: false })
 export class AgroPlus {
   @Prop({ type: Boolean, default: false })
@@ -126,7 +155,11 @@ export class User {
     type: String,
     match: /^data:image\/jpeg;base64,/,
     select: false,
-    maxlength: 200 * 1024,
+    maxlength: AVATAR_PHOTO_MAX_DATA_URL_LENGTH,
+    validate: {
+      validator: isValidAvatarPhotoDataUrl,
+      message: 'A foto deve ser JPEG e ter no máximo 200 KB',
+    },
   })
   avatarPhoto?: string;
 

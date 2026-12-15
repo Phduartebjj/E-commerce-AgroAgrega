@@ -6,7 +6,14 @@ import { TestBed } from '@angular/core/testing';
 import { environment } from '../../../../environments/environment';
 import { productsItems } from '../../data/products';
 import { ProductModel } from '../../../models/product';
-import type { ProductCatalogQuery, ProductCatalogResponse } from './product.service';
+import type {
+  CreateProductReviewResponse,
+  ProductCatalogQuery,
+  ProductCatalogResponse,
+  ProductQuestionRecord,
+  ProductQuestionsPage,
+  ProductReviewsPage,
+} from './product.service';
 import { ProductService } from './product.service';
 
 describe('ProductService API', () => {
@@ -139,6 +146,119 @@ describe('ProductService API', () => {
     expect(result?.flashOffer).toBe(true);
     expect(result?.flashOfferDiscount).toBe(20);
     expect(result?.flashOfferDate).toBe('2026-12-31');
+  });
+
+  it('lista avaliações paginadas do produto', () => {
+    let result: ProductReviewsPage | undefined;
+    service.getProductReviews(apiProduct.id, 2, 5).subscribe((page) => (result = page));
+
+    const request = httpTesting.expectOne(
+      (candidate) =>
+        candidate.url === `${environment.apiUrl}/products/${apiProduct.id}/reviews` &&
+        candidate.params.get('page') === '2' &&
+        candidate.params.get('limit') === '5',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush({
+      success: true,
+      data: {
+        items: [{
+          id: '665f00000000000000000002',
+          authorName: 'Maria Silva',
+          stars: 5,
+          text: 'Atendeu muito bem ao que eu precisava.',
+          createdAt: '2026-12-01T10:00:00.000Z',
+        }],
+        total: 11,
+        page: 2,
+        limit: 5,
+        ratingDistribution: [{ stars: 5, count: 11 }],
+      },
+    });
+
+    expect(result!.total).toBe(11);
+    expect(result!.items[0].authorName).toBe('Maria Silva');
+  });
+
+  it('envia avaliação autenticada e recebe a nota e quantidade recalculadas', () => {
+    let result: CreateProductReviewResponse | undefined;
+    service.createProductReview(apiProduct.id, {
+      stars: 4,
+      text: 'Bom produto para a rotina da fazenda.',
+    }).subscribe((response) => (result = response));
+
+    const request = httpTesting.expectOne(
+      `${environment.apiUrl}/products/${apiProduct.id}/reviews`,
+    );
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({
+      stars: 4,
+      text: 'Bom produto para a rotina da fazenda.',
+    });
+    request.flush({
+      success: true,
+      data: {
+        review: {
+          id: '665f00000000000000000002',
+          authorName: 'Maria Silva',
+          stars: 4,
+          text: 'Bom produto para a rotina da fazenda.',
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+        product: { rating: 4.5, reviewCount: 2 },
+      },
+    });
+
+    expect(result!.product).toEqual({ rating: 4.5, reviewCount: 2 });
+  });
+
+  it('cria perguntas e lista suas respostas por produto', () => {
+    let result: ProductQuestionRecord | ProductQuestionsPage | undefined;
+    service.createProductQuestion(apiProduct.id, {
+      text: 'Esse sensor funciona com energia solar?',
+    }).subscribe((question) => (result = question));
+
+    const createRequest = httpTesting.expectOne(
+      `${environment.apiUrl}/products/${apiProduct.id}/questions`,
+    );
+    expect(createRequest.request.method).toBe('POST');
+    createRequest.flush({
+      success: true,
+      data: {
+        id: '665f00000000000000000003',
+        authorName: 'João Souza',
+        text: 'Esse sensor funciona com energia solar?',
+        createdAt: '2026-12-01T10:00:00.000Z',
+      },
+    });
+    expect(result).toEqual(expect.objectContaining({ authorName: 'João Souza' }));
+
+    service.getProductQuestions(apiProduct.id, 1, 10).subscribe((page) => (result = page));
+    const listRequest = httpTesting.expectOne(
+      (candidate) =>
+        candidate.url === `${environment.apiUrl}/products/${apiProduct.id}/questions` &&
+        candidate.params.get('page') === '1' &&
+        candidate.params.get('limit') === '10',
+    );
+    expect(listRequest.request.method).toBe('GET');
+    listRequest.flush({
+      success: true,
+      data: {
+        items: [{
+          id: '665f00000000000000000003',
+          authorName: 'João Souza',
+          text: 'Esse sensor funciona com energia solar?',
+          answer: { text: 'Sim, funciona.', answeredAt: '2026-12-02T10:00:00.000Z' },
+          createdAt: '2026-12-01T10:00:00.000Z',
+        }],
+        total: 1,
+        page: 1,
+        limit: 10,
+      },
+    });
+    expect(result).toEqual(expect.objectContaining({
+      items: [expect.objectContaining({ answer: { text: 'Sim, funciona.', answeredAt: '2026-12-02T10:00:00.000Z' } })],
+    }));
   });
 
   it('usa o catálogo local somente quando a API retorna erro de rede ou 5xx', () => {

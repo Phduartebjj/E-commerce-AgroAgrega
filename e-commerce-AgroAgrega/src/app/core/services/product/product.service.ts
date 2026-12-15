@@ -57,6 +57,42 @@ export interface ProductCatalogResponse {
   localFallback?: boolean;
 }
 
+export interface ProductReviewRecord {
+  id: string;
+  authorName: string;
+  stars: number;
+  text: string;
+  createdAt: string;
+}
+
+export interface ProductQuestionRecord {
+  id: string;
+  authorName: string;
+  text: string;
+  answer?: { text: string; answeredAt: string };
+  createdAt: string;
+}
+
+export interface ProductReviewsPage {
+  items: ProductReviewRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  ratingDistribution: { stars: number; count: number }[];
+}
+
+export interface ProductQuestionsPage {
+  items: ProductQuestionRecord[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface CreateProductReviewResponse {
+  review: ProductReviewRecord;
+  product: { rating: number; reviewCount: number };
+}
+
 export interface ProductApiRecord {
   id: string;
   title: string;
@@ -245,6 +281,111 @@ export class ProductService {
           return throwError(() => error);
         }),
       );
+  }
+
+  getProductReviews(
+    productId: string,
+    page = 1,
+    limit = 10,
+  ): Observable<ProductReviewsPage> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return of({ items: [], total: 0, page, limit, ratingDistribution: [] });
+    }
+
+    return this.http
+      .get<ApiSuccessResponse<ProductReviewsPage>>(
+        `${environment.apiUrl}/products/${encodeURIComponent(productId)}/reviews`,
+        { params: { page: String(page), limit: String(limit) } },
+      )
+      .pipe(map((response) => this.unwrapApiData(response, 'lista de avaliações')));
+  }
+
+  createProductReview(
+    productId: string,
+    review: { stars: number; text: string },
+  ): Observable<CreateProductReviewResponse> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return throwError(() => new Error('API de avaliações indisponível neste ambiente.'));
+    }
+
+    return this.http
+      .post<ApiSuccessResponse<CreateProductReviewResponse>>(
+        `${environment.apiUrl}/products/${encodeURIComponent(productId)}/reviews`,
+        review,
+      )
+      .pipe(map((response) => this.unwrapApiData(response, 'avaliação')));
+  }
+
+  getProductQuestions(
+    productId: string,
+    page = 1,
+    limit = 10,
+  ): Observable<ProductQuestionsPage> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return of({ items: [], total: 0, page, limit });
+    }
+
+    return this.http
+      .get<ApiSuccessResponse<ProductQuestionsPage>>(
+        `${environment.apiUrl}/products/${encodeURIComponent(productId)}/questions`,
+        { params: { page: String(page), limit: String(limit) } },
+      )
+      .pipe(map((response) => this.unwrapApiData(response, 'lista de perguntas')));
+  }
+
+  createProductQuestion(
+    productId: string,
+    question: { text: string },
+  ): Observable<ProductQuestionRecord> {
+    if (!this.http || !isPlatformBrowser(this.platformId)) {
+      return throwError(() => new Error('API de perguntas indisponível neste ambiente.'));
+    }
+
+    return this.http
+      .post<ApiSuccessResponse<ProductQuestionRecord>>(
+        `${environment.apiUrl}/products/${encodeURIComponent(productId)}/questions`,
+        question,
+      )
+      .pipe(map((response) => this.unwrapApiData(response, 'pergunta')));
+  }
+
+  applyReviewSummary(
+    productId: string,
+    review: ProductReviewRecord,
+    rating: number,
+    reviewCount: number,
+  ): void {
+    this.baseProducts.update((products) =>
+      products.map((product) =>
+        product.id === productId
+          ? {
+              ...product,
+              rating,
+              reviewCount,
+              reviews: [
+                {
+                  id: review.id,
+                  author: review.authorName,
+                  stars: review.stars,
+                  text: review.text,
+                  createdAt: review.createdAt,
+                },
+                ...(product.reviews ?? []),
+              ],
+            }
+          : product,
+      ),
+    );
+  }
+
+  private unwrapApiData<T>(
+    response: ApiSuccessResponse<T>,
+    resource: string,
+  ): T {
+    if (response?.success !== true || response.data === undefined) {
+      throw new Error(`A API retornou uma ${resource} inválida.`);
+    }
+    return response.data;
   }
 
   private toApiSort(sort: CatalogSortOrder): 'relevant' | 'price-asc' | 'price-desc' {

@@ -1,14 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
-  type ClientSession,
   type Connection,
   type Model,
   Types,
@@ -16,25 +14,20 @@ import {
 import { CepLookupService } from '../../common/services/cep-lookup.service.js';
 import { User } from '../users/schemas/user.schema.js';
 import { Product } from '../products/schemas/product.schema.js';
-import { Coupon } from '../coupons/schemas/coupon.schema.js';
-import { Order, type PaymentMethod } from './schemas/order.schema.js';
+import { CouponsService } from '../coupons/coupons.service.js';
+import { Order, type PaymentMethod, type Status } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
 import type { ShippingQuoteDto } from './dto/shipping-quote.dto.js';
+import type { ListAdminOrdersQueryDto } from './dto/list-admin-orders.dto.js';
 import { ShippingCalculatorService } from './services/shipping-calculator.service.js';
 
-function saoPauloDateKey(date: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)!.value;
-
-  return `${part('year')}${part('month')}${part('day')}`;
-}
+const STATUS_TRANSITIONS: Record<Status, readonly Status[]> = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['SHIPPED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
 
 @Injectable()
 export class OrdersService {
@@ -45,8 +38,7 @@ export class OrdersService {
     @InjectModel(Product.name)
     private readonly productModel: Model<Product>,
 
-    @InjectModel(Coupon.name)
-    private readonly couponModel: Model<Coupon>,
+    private readonly couponsService: CouponsService,
 
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
@@ -112,7 +104,6 @@ export class OrdersService {
       );
     }
 
-    const now = new Date();
     const session = await this.connection.startSession();
 
     try {
@@ -141,19 +132,6 @@ export class OrdersService {
           const productsById = new Map(
             products.map((product) => [product._id.toString(), product]),
           );
-
-          let couponDiscountPercent = 0;
-
-          if (dto.couponCode) {
-            const coupon = await this.findValidCoupon(
-              dto.couponCode,
-              user,
-              now,
-              session,
-            );
-
-            couponDiscountPercent = coupon.discountPercent;
-          }
 
           let subtotalCents = 0;
           let shippingCents = 0;
@@ -197,16 +175,29 @@ export class OrdersService {
 
             subtotalCents += itemSubtotalCents;
 
-            shippingCents += this.shippingCalculator.calculateEconomicShipping(
-              {
-                title: product.title,
-                category: product.category,
-                priceCents: unitPriceCents,
-                originCep: product.originCep,
-              },
-              item.quantity,
-              destination,
+            const shippingOptions =
+              this.shippingCalculator.calculateShippingOptions(
+                {
+                  title: product.title,
+                  category: product.category,
+                  priceCents: unitPriceCents,
+                  originCep: product.originCep,
+                },
+                item.quantity,
+                destination,
+              );
+
+            const selectedShippingOption = shippingOptions.find(
+              (option) => option.id === (dto.shippingOption ?? 'economic'),
             );
+
+            if (!selectedShippingOption) {
+              throw new BadRequestException(
+                'A opção de entrega selecionada não está disponível.',
+              );
+            }
+
+            shippingCents += selectedShippingOption.priceCents;
 
             orderItems.push({
               productId: product._id,
@@ -219,9 +210,14 @@ export class OrdersService {
             });
           }
 
-          const couponDiscountCents = Math.round(
-            (subtotalCents * couponDiscountPercent) / 100,
-          );
+          const couponDiscountCents = dto.couponCode
+            ? (await this.couponsService.applyCoupon(
+                dto.couponCode,
+                userId,
+                subtotalCents,
+                session,
+              )).discountCents
+            : 0;
 
           const subtotalAfterCoupon = subtotalCents - couponDiscountCents;
 
@@ -262,6 +258,7 @@ export class OrdersService {
               {
                 userId: user._id,
                 paymentMethod: dto.paymentMethod as PaymentMethod,
+                shippingOption: dto.shippingOption ?? 'economic',
                 items: orderItems,
                 subtotalCents,
                 discountCents,
@@ -299,47 +296,168 @@ export class OrdersService {
     }
   }
 
-  private async findValidCoupon(
-    input: string,
-    user: User,
-    now: Date,
-    session: ClientSession,
-  ): Promise<Coupon> {
-    const match = input.match(/^([A-Z0-9]{1,30})(?:-(\d{8}))?$/);
+  async findMyOrders(userId: string) {
+    return this.orderModel.find({ userId }).sort({ createdAt: -1 }).exec();
+  }
 
-    if (!match) {
-      throw new BadRequestException('Código de cupom inválido.');
-    }
+  async findAllAdminOrders(query: ListAdminOrdersQueryDto) {
+    const filter = query.status ? { status: query.status } : {};
+    const skip = (query.page - 1) * query.limit;
 
-    const [, baseCode, dateSuffix] = match;
+    const [items, total] = await Promise.all([
+      this.orderModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(query.limit)
+        .exec(),
+      this.orderModel.countDocuments(filter).exec(),
+    ]);
 
-    if (dateSuffix && dateSuffix !== saoPauloDateKey(now)) {
-      throw new BadRequestException('Este cupom diário expirou.');
-    }
+    return {
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
 
-    const coupon = await this.couponModel
-      .findOne({ code: baseCode, active: true })
-      .session(session)
+  async findMyOrderById(userId: string, orderId: string) {
+    const order = await this.orderModel
+      .findOne({
+        _id: orderId,
+        userId,
+      })
       .exec();
 
-    if (!coupon) {
-      throw new BadRequestException('Cupom inválido ou inativo.');
+    if (!order) {
+      throw new NotFoundException('Pedido não encontrado.');
     }
 
-    if (coupon.validFrom && now < coupon.validFrom) {
-      throw new BadRequestException('Este cupom ainda não está válido.');
-    }
+    return order;
+  }
 
-    if (coupon.validUntil && now > coupon.validUntil) {
-      throw new BadRequestException('Este cupom expirou.');
-    }
+  async cancelOrder(userId: string, orderId: string) {
+    return this.transitionOrderStatus(orderId, 'CANCELLED', {
+      userId,
+      allowedCurrentStatuses: ['PENDING'],
+    });
+  }
 
-    if (coupon.membersOnly && !user.agroPlus?.active) {
-      throw new ForbiddenException(
-        'Este cupom é exclusivo para membros Agro Plus.',
+  /**
+   * Atualiza o status de um pedido respeitando a máquina de estados.
+   * Repetições do mesmo status são idempotentes.
+   */
+  async updateStatus(orderId: string, nextStatus: Status) {
+    return this.transitionOrderStatus(orderId, nextStatus);
+  }
+
+  private async transitionOrderStatus(
+    orderId: string,
+    nextStatus: Status,
+    options: {
+      userId?: string;
+      allowedCurrentStatuses?: readonly Status[];
+    } = {},
+  ) {
+    const session = await this.connection.startSession();
+
+    try {
+      const updatedOrder = await session.withTransaction(
+        async () => {
+          const orderFilter = {
+            _id: orderId,
+            ...(options.userId ? { userId: options.userId } : {}),
+          };
+
+          const order = await this.orderModel
+            .findOne(orderFilter)
+            .session(session)
+            .exec();
+
+          if (!order) {
+            throw new NotFoundException('Pedido não encontrado.');
+          }
+
+          if (
+            options.allowedCurrentStatuses &&
+            !options.allowedCurrentStatuses.includes(order.status)
+          ) {
+            throw new ConflictException(
+              'Somente pedidos pendentes podem ser cancelados pelo cliente.',
+            );
+          }
+
+          // Repetições de eventos externos não atualizam nem repõem estoque.
+          if (order.status === nextStatus) {
+            return order;
+          }
+
+          if (!STATUS_TRANSITIONS[order.status].includes(nextStatus)) {
+            throw new ConflictException(
+              `Não é permitido alterar o status de ${order.status} para ${nextStatus}.`,
+            );
+          }
+
+          // A condição de status atual impede atualizações concorrentes
+          // de sobrescreverem uma transição já realizada.
+          const updated = await this.orderModel
+            .findOneAndUpdate(
+              {
+                ...orderFilter,
+                status: order.status,
+              },
+              {
+                $set: { status: nextStatus },
+              },
+              { new: true },
+            )
+            .session(session)
+            .exec();
+
+          if (!updated) {
+            throw new ConflictException(
+              'O status do pedido foi alterado por outra operação. Atualize e tente novamente.',
+            );
+          }
+
+          if (nextStatus === 'CANCELLED') {
+            // A restauração participa da mesma transação da mudança de status.
+            for (const item of order.items) {
+              const result = await this.productModel
+                .updateOne(
+                  { _id: item.productId },
+                  { $inc: { stock: item.quantity } },
+                )
+                .session(session)
+                .exec();
+
+              if (result.modifiedCount !== 1) {
+                throw new InternalServerErrorException(
+                  `Não foi possível restaurar o estoque do produto "${item.title}".`,
+                );
+              }
+            }
+          }
+
+          return updated;
+        },
+        {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        },
       );
-    }
 
-    return coupon;
+      if (!updatedOrder) {
+        throw new InternalServerErrorException(
+          'Não foi possível confirmar a atualização do pedido.',
+        );
+      }
+
+      return updatedOrder;
+    } finally {
+      await session.endSession();
+    }
   }
 }

@@ -245,13 +245,14 @@
             <div class="payment-icon" aria-hidden="true">💳</div>
             <div>
               <h3>Forma de pagamento</h3>
-              <p>Escolha a forma preferida para concluir a compra.</p>
+              <p>{{ demoPayments ? 'Escolha a forma preferida para concluir a compra.' : 'Você escolherá o meio de pagamento na página segura do Mercado Pago.' }}</p>
               @if (demoPayments) {
                 <p class="payment-demo-notice">Compra de demonstração: use dados fictícios. Nenhuma cobrança será realizada.</p>
               }
             </div>
           </div>
 
+          @if (demoPayments) {
           <div
             class="payment-option"
             [class.selected]="checkoutForm.controls.paymentMethod.value === PaymentMethod.Pix"
@@ -391,8 +392,10 @@
           ) {
             <small class="payment-error">Selecione um método de pagamento para continuar.</small>
           }
+          }
         </div>
 
+        @if (demoPayments) {
         @if (checkoutForm.controls.paymentMethod.value === PaymentMethod.Pix) {
           <section class="payment-code-card" aria-labelledby="pix-code-title">
             <div class="payment-code-header">
@@ -583,6 +586,7 @@
               }
             </div>
           </div>
+        }
         }
       </form>
     </section>

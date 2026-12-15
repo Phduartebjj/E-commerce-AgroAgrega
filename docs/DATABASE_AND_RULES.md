@@ -135,9 +135,10 @@ O carrinho guarda só produto e quantidade. O preço é sempre lido do produto n
   totalCents: number,
   couponCode?: string,
   shippingAddress: { ...cópia do endereço },
-  paymentMethod: 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'DEBIT_CARD',
+  paymentMethod: 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'MERCADO_PAGO', // Checkout Pro; o comprador escolhe o meio no Mercado Pago
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED',
-  mercadoPagoPaymentId?: string,
+  mercadoPagoPreferenceId?: string,  // ID da preference do Checkout Pro, não de pagamento aprovado
+  mercadoPagoPreferenceRequestId?: string, // chave de idempotência para recuperação segura
 }
 ```
 
@@ -163,8 +164,8 @@ Um usuário faz no máximo **uma avaliação por produto**.
 | users | `{ email: 1 }` único | login e cadastro sem duplicar |
 | users | `{ googleId: 1 }` único, sparse | login Google |
 | products | `{ title: 'text', description: 'text' }` | busca |
-| products | `{ category: 1, priceCents: 1 }` | filtro por categoria + ordenação por preço |
-| products | `{ brand: 1 }` | filtro por marca |
+| products | `{ active: 1, category: 1, priceCents: 1 }` | catálogo ativo: filtro por categoria + ordenação por preço |
+| products | `{ active: 1, brand: 1 }` | catálogo ativo filtrado por marca |
 | products | `{ sellerId: 1 }` | marketplace futuro |
 | coupons | `{ code: 1 }` único | validar cupom |
 | carts | `{ userId: 1 }` único | um carrinho por usuário |
@@ -175,6 +176,16 @@ Um usuário faz no máximo **uma avaliação por produto**.
 | questions | `{ productId: 1, createdAt: -1 }` | perguntas do produto |
 
 Na T28, o Nathan confere com `explain()` que as consultas principais usam esses índices (nada de `COLLSCAN`).
+
+### 4.1 Verificação local (T28)
+
+Na pasta `api`, com o `.env` apontando para o banco de desenvolvimento/seed, executar:
+
+```bash
+npm run indexes:check
+```
+
+O comando usa `explain('executionStats')` nas consultas principais de produtos, pedidos, avaliações, perguntas e login por e-mail. Ele falha se encontrar `COLLSCAN` ou índices duplicados por chave. Não executar contra produção; a URI do Atlas não deve ser compartilhada em PR ou grupo.
 
 ---
 
