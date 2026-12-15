@@ -1,3 +1,4 @@
+import { mockCouponPreview } from '../coupon/coupon-test-helper';
 import { TestBed } from '@angular/core/testing';
 import { Cart } from './cart.service';
 import { ProductModel } from '../../../models/product';
@@ -10,6 +11,7 @@ describe('Cart', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({});
     service = TestBed.inject(Cart);
+    mockCouponPreview(service.subtotal);
   });
 
   it('should be created', () => {
@@ -138,7 +140,7 @@ describe('Cart', () => {
     const couponCode = 'BEMVINDO10';
     service.addCartItem(product1);
     service.applyCoupon(couponCode);
-    expect(service.coupon()).toEqual({ code: couponCode, discountPercentage: 10 });
+    expect(service.coupon()).toEqual({ code: couponCode, discountPercentage: 10, discountCents: 100 });
     expect(service.total()).toBe(9);
   });
 
@@ -146,7 +148,7 @@ describe('Cart', () => {
     const couponCode = 'BEMVINDO10';
     service.addCartItem(product1);
     service.applyCoupon(couponCode);
-    expect(service.coupon()).toEqual({ code: couponCode, discountPercentage: 10 });
+    expect(service.coupon()).toEqual({ code: couponCode, discountPercentage: 10, discountCents: 100 });
     service.removeCoupon();
     expect(service.coupon()).toBeNull();
     expect(service.total()).toBe(10);

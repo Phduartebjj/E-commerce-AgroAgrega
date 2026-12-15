@@ -226,8 +226,8 @@
                 Remover cupom
               </button>
             }
-            @if (couponFeedback()) {
-              <small role="status">{{ couponFeedback() }}</small>
+            @if (couponError() || couponFeedback()) {
+              <small role="status">{{ couponError() || couponFeedback() }}</small>
             }
           </div>
 

@@ -11,10 +11,9 @@ import {
 import { CartItemModel } from '../../../models/cartItem';
 import { isPlatformBrowser } from '@angular/common';
 import { ProductModel } from '../../../models/product';
-import { CouponService } from '../coupon/coupon.service';
-import { CouponModel } from '@models/coupon';
-import { Subject, EMPTY, map, catchError, concatMap } from 'rxjs';
-import { TokenAuth } from '../auth/token.service';
+import { CouponService, type ValidatedCoupon } from '../coupon/coupon.service';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Subscription, Subject, EMPTY, map, catchError, concatMap } from 'rxjs';
 import { CartApi } from './cart-api.service';
 import { Auth } from '../auth/auth.service';
 @Injectable({
@@ -23,18 +22,19 @@ import { Auth } from '../auth/auth.service';
 export class Cart {
   private readonly guestCartKey = 'my-storage-cart-guest';
   private platformId = inject(PLATFORM_ID);
-  private readonly keyStorage = 'my-storage-cart';
   private cartItems = signal<CartItemModel[]>([]);
   private selectedProductIds = signal<string[] | null>(null);
   private readonly couponCatalog = inject(CouponService);
-  private readonly appliedCoupon = signal<CouponModel | null>(null);
+  private readonly appliedCoupon = signal<ValidatedCoupon | null>(null);
   readonly coupon = computed(() => {
     const coupon = this.appliedCoupon();
     return coupon?.validOn && coupon.validOn !== this.couponCatalog.day() ? null : coupon;
   });
   readonly couponExpired = computed(() => Boolean(this.appliedCoupon() && !this.coupon()));
   private readonly auth = inject(Auth);
-  private readonly token = inject(TokenAuth);
+  private couponRequest?: Subscription;
+  private pendingCoupon?: { code: string; done?: (error?: string) => void };
+  readonly couponError = signal('');
   private readonly injector = inject(Injector);
   readonly syncFailed = signal(false);
   private writes?: Subject<CartItemModel[]>;
@@ -78,7 +78,13 @@ export class Cart {
 
   readonly selectedCouponDiscount = computed(() => {
     const coupon = this.coupon();
-    return coupon ? (this.selectedSubtotal() * coupon.discountPercentage) / 100 : 0;
+    if (!coupon) return 0;
+    if (this.allItemsSelected()) return this.discountValue();
+    // A partial checkout has a different subtotal. Orders revalidate this estimate.
+    return (
+      Math.round((Math.round(this.selectedSubtotal() * 100) * coupon.discountPercentage) / 100) /
+      100
+    );
   });
 
   readonly selectedTotal = computed(() =>
@@ -130,88 +136,54 @@ export class Cart {
     this.selectedProductIds.set(selected ? null : []);
   }
 
-  private getStorageKey(): string | null {
-    const userId = this.auth.currentUserId();
-    if (!userId) {
-      return this.guestCartKey;
-    }
-    return `${this.keyStorage}-${userId}`;
-  }
-
-  getStorageCart(key = this.getStorageKey()) {
-    if (!this.isBrowser()) {
-      return [];
-    }
-
-    if (!key) {
-      return [];
-    }
-    const cartItems = localStorage.getItem(key);
-    if (!cartItems) {
-      return [];
-    }
+  private guestItems(): CartItemModel[] {
     try {
-      const parsedCartItems = JSON.parse(cartItems) as CartItemModel[];
-
-      return parsedCartItems.map((item) => ({
-        ...item,
-        product: {
-          ...item.product,
-          images: item.product.images.map((image) => {
-            let img = image.replace(/\.(png|jpe?g|gif|bmp|tiff?|avif)(?=([?#]|$))/i, '.webp');
-            if (!img.startsWith('http')) {
-              img = img.replace(/^\/+/, '');
-            }
-            return img;
-          }),
-        },
-      }));
+      const items = JSON.parse(sessionStorage.getItem(this.guestCartKey) ?? '[]');
+      return Array.isArray(items)
+        ? items.filter(
+            (item) => item?.product?.id && Number.isInteger(item.quantity) && item.quantity > 0,
+          )
+        : [];
     } catch {
       return [];
     }
   }
 
-  private migrateGuestCart(userId: string): void {
-    if (!this.isBrowser()) {
+  applyCoupon(code: string, done?: (error?: string) => void): void {
+    this.couponRequest?.unsubscribe();
+    this.couponError.set('');
+    this.pendingCoupon = { code, done };
+    if (this.writes && this.cartItems() !== this.received) {
+      if (this.syncFailed()) this.failCoupon('Sincronize o carrinho antes de aplicar o cupom.');
       return;
     }
-
-    const guestCart = localStorage.getItem(this.guestCartKey);
-
-    if (!guestCart) {
-      return;
-    }
-
-    const userCartKey = `${this.keyStorage}-${userId}`;
-    const existingUserCart = localStorage.getItem(userCartKey);
-
-    try {
-      const guestItems = JSON.parse(guestCart) as CartItemModel[];
-
-      const userItems = existingUserCart ? (JSON.parse(existingUserCart) as CartItemModel[]) : [];
-
-      const mergedItems = [...userItems];
-
-      for (const guestItem of guestItems) {
-        const existingItem = mergedItems.find((item) => item.product.id === guestItem.product.id);
-
-        if (existingItem) {
-          existingItem.quantity += guestItem.quantity;
-        } else {
-          mergedItems.push(guestItem);
-        }
-      }
-
-      localStorage.setItem(userCartKey, JSON.stringify(mergedItems));
-
-      localStorage.removeItem(this.guestCartKey);
-    } catch (error) {
-      console.error('Erro ao migrar carrinho:', error);
-    }
+    const items = this.cartItems();
+    this.couponRequest = this.couponCatalog.validate(code).subscribe({
+      next: (coupon) => {
+        if (this.writes && items !== this.cartItems()) return;
+        this.pendingCoupon = undefined;
+        this.appliedCoupon.set(coupon);
+        done?.();
+      },
+      error: (error: unknown) => {
+        const message =
+          error instanceof HttpErrorResponse
+            ? error.status === 401
+              ? 'Entre novamente para usar cupons.'
+              : error.error?.error?.message
+            : error instanceof Error
+              ? error.message
+              : null;
+        this.failCoupon(message || 'Não foi possível validar o cupom.');
+      },
+    });
   }
 
-  applyCoupon(couponCode: string): void {
-    this.appliedCoupon.set(this.couponCatalog.find(couponCode));
+  private failCoupon(message: string) {
+    const pending = this.pendingCoupon;
+    this.pendingCoupon = undefined;
+    this.couponError.set(message);
+    pending?.done?.(message);
   }
 
   refreshCouponValidity(): void {
@@ -225,6 +197,9 @@ export class Cart {
   });
 
   removeCoupon(): void {
+    this.couponRequest?.unsubscribe();
+    this.pendingCoupon = undefined;
+    this.couponError.set('');
     this.appliedCoupon.set(null);
   }
   addCartItem(product: ProductModel, quantity: number = 1): void {
@@ -295,23 +270,10 @@ export class Cart {
     this.selectedProductIds.set(null);
   }
 
-  total = computed(() => {
-    let valorTotal = this.cartItems().reduce((total, item) => {
-      return total + item.product.price * item.quantity;
-    }, 0);
-
-    const coupon = this.coupon();
-
-    if (coupon) {
-      valorTotal = valorTotal - (valorTotal * coupon!.discountPercentage) / 100;
-    }
-    return valorTotal;
-  });
-
-  discountValue = computed(() => {
-    const discount = this.subtotal() - this.total();
-    return discount > 0 ? discount : 0;
-  });
+  discountValue = computed(() =>
+    Math.min(this.subtotal(), (this.coupon()?.discountCents ?? 0) / 100),
+  );
+  total = computed(() => Math.max(0, this.subtotal() - this.discountValue()));
 
   totalCartItens = computed(() => {
     return this.cartItems().reduce((total, item) => {
@@ -329,25 +291,26 @@ export class Cart {
       if (!this.isBrowser()) return;
 
       this.selectedProductIds.set(null);
-      this.appliedCoupon.set(null);
+      this.removeCoupon();
       this.syncFailed.set(false);
-      if (!userId || !this.token.getAccessToken()) {
-        if (userId) this.migrateGuestCart(userId);
-        this.cartItems.set(this.getStorageCart());
+      const guest = this.guestItems();
+      if (!userId) {
+        this.cartItems.set(guest);
         return;
       }
 
       const api = this.injector.get(CartApi);
-      const guest = this.getStorageCart(this.guestCartKey);
       this.cartItems.set([]);
       this.loading = true;
-      const writes = (this.writes = new Subject<CartItemModel[]>());
+      const writes = new Subject<CartItemModel[]>();
+      this.writes = writes;
       const saving = writes
         .pipe(
           concatMap((items) =>
             api.save(items).pipe(
               catchError(() => {
                 this.syncFailed.set(true);
+                if (this.pendingCoupon) this.failCoupon('Não foi possível salvar o carrinho.');
                 return EMPTY;
               }),
               // Ignore responses superseded by a more recent edit.
@@ -372,7 +335,7 @@ export class Cart {
         )
         .subscribe({
           next: (items) => {
-            if (guest.length && !mergeFailed) localStorage.removeItem(this.guestCartKey);
+            if (guest.length && !mergeFailed) sessionStorage.removeItem(this.guestCartKey);
             const addedWhileLoading = untracked(this.cartItems);
             this.loading = false;
             this.acceptServerCart(items);
@@ -380,9 +343,13 @@ export class Cart {
             for (const item of addedWhileLoading) this.addCartItem(item.product, item.quantity);
           },
           // Never replace a remote cart if its initial state is unknown.
-          error: () => this.syncFailed.set(true),
+          error: () => {
+            this.syncFailed.set(true);
+            if (this.pendingCoupon) this.failCoupon('Não foi possível carregar o carrinho.');
+          },
         });
       onCleanup(() => {
+        this.couponRequest?.unsubscribe();
         loading.unsubscribe();
         saving.unsubscribe();
         this.writes = undefined;
@@ -393,13 +360,19 @@ export class Cart {
 
     effect(() => {
       const items = this.cartItems();
-      const key = this.getStorageKey();
-      if (!this.isBrowser() || !key || this.loading) return;
+      const userId = this.auth.currentUserId();
+      if (!this.isBrowser() || this.loading) return;
 
       if (this.writes) {
-        if (items !== this.received) this.writes.next(items);
-      } else {
-        localStorage.setItem(key, JSON.stringify(items));
+        if (items !== this.received) {
+          this.couponRequest?.unsubscribe();
+          const coupon = untracked(this.coupon);
+          if (coupon && !this.pendingCoupon) this.pendingCoupon = { code: coupon.code };
+          this.appliedCoupon.set(null);
+          this.writes.next(items);
+        }
+      } else if (!userId) {
+        sessionStorage.setItem(this.guestCartKey, JSON.stringify(items));
       }
     });
   }
@@ -408,6 +381,7 @@ export class Cart {
     this.received = items;
     this.cartItems.set(items);
     this.syncFailed.set(false);
+    if (this.pendingCoupon) this.applyCoupon(this.pendingCoupon.code, this.pendingCoupon.done);
   }
 
   private isBrowser(): boolean {

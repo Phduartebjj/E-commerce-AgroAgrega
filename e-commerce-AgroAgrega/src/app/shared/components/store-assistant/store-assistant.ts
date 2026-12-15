@@ -425,23 +425,20 @@ export class StoreAssistant {
   applyCoupon(code: string): void {
     if (this.isTyping()) return;
     const previous = this.currentCoupon()?.code;
-    if (!this.couponCatalog.find(code)) {
+    this.cart.applyCoupon(code, error => {
+      if (error) {
+        this.append({ role: 'assistant', text: error, showCoupons: true });
+        return;
+      }
+      if (previous !== this.currentCoupon()?.code) {
+        this.cartUndo = { type: 'coupon', code: previous, expectedState: this.cartFingerprint() };
+      }
       this.append({
         role: 'assistant',
-        text: 'Este cupom venceu ou não está disponível. Confira os cupons de hoje:',
-        showCoupons: true,
+        text: `Cupom ${code} aplicado ao carrinho. O desconto aparece no resumo da compra.`,
+        replyOptions: [{ label: 'Desfazer', prompt: 'Desfazer última alteração' }],
+        link: { label: 'Ver carrinho', path: '/cart' },
       });
-      return;
-    }
-    this.cart.applyCoupon(code);
-    if (previous !== this.currentCoupon()?.code) {
-      this.cartUndo = { type: 'coupon', code: previous, expectedState: this.cartFingerprint() };
-    }
-    this.append({
-      role: 'assistant',
-      text: `Cupom ${code} aplicado ao carrinho. O desconto aparece no resumo da compra.`,
-      replyOptions: [{ label: 'Desfazer', prompt: 'Desfazer última alteração' }],
-      link: { label: 'Ver carrinho', path: '/cart' },
     });
   }
 
@@ -610,14 +607,7 @@ export class StoreAssistant {
         return;
       }
       case 'applyCoupon': {
-        const coupon = this.couponCatalog.find(intent.code);
-        if (coupon) this.applyCoupon(coupon.code);
-        else
-          this.append({
-            role: 'assistant',
-            text: `Não encontrei o cupom ${intent.code}. Posso mostrar os cupons disponíveis.`,
-            showCoupons: true,
-          });
+        this.applyCoupon(intent.code);
         return;
       }
       case 'navigate':
@@ -1080,12 +1070,13 @@ export class StoreAssistant {
       return;
     }
     if (previous.type === 'coupon') {
-      if (previous.code && !this.couponCatalog.find(previous.code)) {
-        this.append({ role: 'assistant', text: 'O cupom anterior não está mais disponível. Mantive o cupom atual; você pode escolher outro entre os cupons de hoje.', showCoupons: true });
+      if (previous.code) {
+        this.cart.applyCoupon(previous.code, error => this.append({
+          role: 'assistant', text: error ?? 'Cupom anterior restaurado.', showCart: true,
+        }));
         return;
       }
-      if (previous.code) this.cart.applyCoupon(previous.code);
-      else this.cart.removeCoupon();
+      this.cart.removeCoupon();
     } else if (previous.type === 'selection') {
       for (const item of previous.items) {
         const exists = this.cartItems().some(entry => entry.product.id === item.product.id);

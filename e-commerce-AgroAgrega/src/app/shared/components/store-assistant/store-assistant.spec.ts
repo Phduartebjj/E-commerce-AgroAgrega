@@ -1,3 +1,4 @@
+import { mockCouponPreview } from '@core/services/coupon/coupon-test-helper';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
@@ -18,6 +19,7 @@ describe('StoreAssistant', () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    sessionStorage.removeItem('my-storage-cart-guest');
     await TestBed.configureTestingModule({
       imports: [StoreAssistant],
       providers: [provideRouter([])],
@@ -25,6 +27,7 @@ describe('StoreAssistant', () => {
     fixture = TestBed.createComponent(StoreAssistant);
     component = fixture.componentInstance;
     cart = TestBed.inject(Cart);
+    mockCouponPreview(cart.subtotal);
     fixture.detectChanges();
     vi.useFakeTimers();
   });

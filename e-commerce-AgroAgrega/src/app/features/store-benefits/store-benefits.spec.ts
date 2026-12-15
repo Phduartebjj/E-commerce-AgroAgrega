@@ -1,3 +1,6 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { environment } from '../../../environments/environment';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -10,22 +13,27 @@ import { StoreBenefitsComponent } from './store-benefits';
 
 // Verifica cupons, benefícios Agro+ e navegação entre benefícios da loja.
 describe('StoreBenefitsComponent', () => {
+  const userId = signal<string | null>(null);
   let component: StoreBenefitsComponent;
   let fixture: ComponentFixture<StoreBenefitsComponent>;
   let appliedCoupon: WritableSignal<CouponModel | null>;
   let applyCoupon: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
+    userId.set(null);
     appliedCoupon = signal<CouponModel | null>(null);
-    applyCoupon = vi.fn((code: string) => {
+    applyCoupon = vi.fn((code: string, done: () => void) => {
       const coupon = component.coupons.find((item) => item.code === code) ?? null;
       appliedCoupon.set(coupon);
+      done();
     });
 
     await TestBed.configureTestingModule({
       imports: [StoreBenefitsComponent],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         {
           provide: Cart,
           useValue: { coupon: appliedCoupon, applyCoupon },
@@ -33,8 +41,8 @@ describe('StoreBenefitsComponent', () => {
         {
           provide: Auth,
           useValue: {
-            isLoggedIn: () => false,
-            currentUserId: signal<string | null>(null),
+            isLoggedIn: () => !!userId(),
+            currentUserId: userId,
             getId: () => '',
           },
         },
@@ -68,14 +76,16 @@ describe('StoreBenefitsComponent', () => {
 
     component.applyCoupon(welcomeCoupon);
 
-    expect(applyCoupon).toHaveBeenCalledWith(welcomeCoupon.code);
+    expect(applyCoupon).toHaveBeenCalledWith(welcomeCoupon.code, expect.any(Function));
     expect(component.isCouponApplied(welcomeCoupon)).toBe(true);
     expect(component.feedbackMessage()).toContain('aplicado');
   });
 
   it('organiza todos os cupons em grupos sem duplicá-los e mantém os filtros', () => {
     expect(component.couponGroups[0].title).toBe('Recomendados');
-    const codes = component.couponGroups.flatMap((group) => group.coupons.map((coupon) => coupon.code));
+    const codes = component.couponGroups.flatMap((group) =>
+      group.coupons.map((coupon) => coupon.code),
+    );
     expect(new Set(codes).size).toBe(component.coupons.length);
     expect(codes).toHaveLength(component.coupons.length);
     component.selectCouponFilter('tools');
@@ -116,6 +126,31 @@ describe('StoreBenefitsComponent', () => {
 
     expect(navigateSpy).toHaveBeenCalledWith(['/agro-plus']);
     expect(applyCoupon).not.toHaveBeenCalled();
+  });
+
+  it('confirms membership on the server and clears it on logout', () => {
+    const http = TestBed.inject(HttpTestingController);
+    userId.set('buyer');
+    fixture.detectChanges();
+    http
+      .expectOne(environment.apiUrl + '/auth/me')
+      .flush({ success: true, data: { agroPlus: { active: false } } });
+    component.activateAgroPlus();
+    expect(component.agroPlusActive()).toBe(false);
+    http
+      .expectOne({ method: 'POST', url: environment.apiUrl + '/users/me/agro-plus' })
+      .flush({ success: true, data: { active: true, activatedAt: '2026-12-15T10:00:00Z' } });
+    expect(component.agroPlusActive()).toBe(true);
+    userId.set(null);
+    fixture.detectChanges();
+    expect(component.agroPlusActive()).toBe(false);
+    userId.set('buyer');
+    fixture.detectChanges();
+    http
+      .expectOne(environment.apiUrl + '/auth/me')
+      .flush({ success: true, data: { agroPlus: { active: true } } });
+    expect(component.agroPlusActive()).toBe(true);
+    http.verify();
   });
 
   it('should offer the eight Agro+ benefits from the new showcase', () => {

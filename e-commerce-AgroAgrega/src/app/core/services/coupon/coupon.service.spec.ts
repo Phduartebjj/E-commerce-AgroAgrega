@@ -30,11 +30,14 @@ describe('CouponService', () => {
 
   it('rechecks validity immediately when a suspended page tries to apply a coupon', () => {
     const service = TestBed.inject(CouponService);
-    const oldCode = service.coupons()[1].code;
+    expect(service.day()).toBe('2026-10-13');
     vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
-    expect(service.find(oldCode)).toBeNull();
+    service.validate('BEMVINDO10-20261013').subscribe({
+      error: (error) => {
+        expect(error.message).toContain('Entre na sua conta');
+      },
+    });
     expect(service.day()).toBe('2026-10-15');
-    expect(service.find('BEMVINDO10-20261015')?.discountPercentage).toBe(10);
   });
 
   it('starts with the server date for hydration, then refreshes stale prerendered coupons', () => {

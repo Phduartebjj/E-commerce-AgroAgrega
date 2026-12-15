@@ -31,6 +31,7 @@ export class CartComponent {
   readonly totalItens = this.cart.totalCartItens;
   readonly isEmpty = this.cart.isEmpty;
   readonly coupon = this.cart.coupon;
+  readonly couponError = this.cart.couponError;
   readonly couponExpired = this.cart.couponExpired;
   readonly selectedItemsCount = this.cart.selectedItemsCount;
   readonly selectedSubtotal = this.cart.selectedSubtotal;
@@ -136,12 +137,10 @@ export class CartComponent {
       return;
     }
 
-    this.cart.applyCoupon(normalizedCode);
-    this.couponFeedback.set(
-      this.cart.coupon()
-        ? `Cupom ${normalizedCode} aplicado com sucesso.`
-        : 'Cupom inválido ou indisponível.',
-    );
+    this.couponFeedback.set('Validando cupom…');
+    this.cart.applyCoupon(normalizedCode, error => {
+      this.couponFeedback.set(error ?? `Cupom ${normalizedCode} aplicado com sucesso.`);
+    });
   }
 
   removeCoupon(): void {

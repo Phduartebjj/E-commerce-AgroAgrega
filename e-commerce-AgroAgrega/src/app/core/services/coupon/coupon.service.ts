@@ -7,17 +7,26 @@ import {
   Injectable,
   makeStateKey,
   NgZone,
+  Injector,
   PLATFORM_ID,
   signal,
   TransferState,
 } from '@angular/core';
-import {
-  COUPON_TIME_ZONE,
-  couponDateKey,
-  dailyCoupons,
-  findAvailableCoupon,
-} from '@core/data/coupons';
+import { COUPON_TIME_ZONE, couponDateKey, dailyCoupons } from '@core/data/coupons';
+import { HttpClient } from '@angular/common/http';
+import { map, throwError } from 'rxjs';
+import { environment } from '../../../../environments/environment';
+import type { ApiSuccessResponse } from '../../models/api-response.model';
+import { Auth } from '../auth/auth.service';
 import { CouponModel } from '@models/coupon';
+
+interface CouponPreview {
+  code: string;
+  discountPercent: number;
+  discountCents: number;
+}
+
+export type ValidatedCoupon = CouponModel & { discountCents: number };
 
 const COUPON_DATE_STATE = makeStateKey<string>('coupon-catalog-date');
 const timeFormatter = new Intl.DateTimeFormat('en-GB', {
@@ -30,6 +39,8 @@ const timeFormatter = new Intl.DateTimeFormat('en-GB', {
 
 @Injectable({ providedIn: 'root' })
 export class CouponService {
+  private readonly injector = inject(Injector);
+  private readonly auth = inject(Auth);
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
@@ -82,9 +93,41 @@ export class CouponService {
     if (this.browser) this.scheduleRefresh(now);
   }
 
-  find(code: string): CouponModel | null {
+  validate(input: string) {
     this.refresh();
-    return findAvailableCoupon(code);
+    if (!this.auth.currentUserId()) {
+      return throwError(() => new Error('Entre na sua conta para aplicar um cupom.'));
+    }
+    const code = input.trim().toUpperCase();
+    const validOn = this.day();
+    return this.injector
+      .get(HttpClient)
+      .post<ApiSuccessResponse<CouponPreview>>(environment.apiUrl + '/coupons/validate', { code })
+      .pipe(
+        map(({ data }): ValidatedCoupon => ({
+          code,
+          discountPercentage: data.discountPercent,
+          discountCents: data.discountCents,
+          ...(code.includes('-') ? { campaignCode: data.code, validOn } : {}),
+        })),
+      );
+  }
+
+  membership() {
+    return this.injector
+      .get(HttpClient)
+      .get<ApiSuccessResponse<{ agroPlus?: { active: boolean } }>>(environment.apiUrl + '/auth/me')
+      .pipe(map(({ data }) => data.agroPlus?.active === true));
+  }
+
+  activateAgroPlus() {
+    return this.injector
+      .get(HttpClient)
+      .post<ApiSuccessResponse<{ active: boolean; activatedAt: string }>>(
+        environment.apiUrl + '/users/me/agro-plus',
+        {},
+      )
+      .pipe(map(({ data }) => data.active));
   }
 
   private readonly onFocus = () => this.refresh();

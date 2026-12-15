@@ -1,7 +1,8 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, effect, inject, PLATFORM_ID, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, PLATFORM_ID, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { COUPONS } from '@core/data/coupons';
 import { Auth } from '@core/services/auth/auth.service';
 import { Cart } from '@core/services/cart/cart.service';
@@ -45,6 +46,7 @@ export class StoreBenefitsComponent {
     return this.couponCatalog.coupons();
   }
   readonly agroPlusCoupon = COUPONS.find((coupon) => coupon.code === 'AGRO20')!;
+  private readonly destroyRef = inject(DestroyRef);
   readonly agroPlusActive = signal(false);
   readonly feedbackMessage = signal('');
   readonly selectedCouponFilter = signal<CouponFilter>('all');
@@ -251,7 +253,17 @@ export class StoreBenefitsComponent {
   }
 
   constructor() {
-    this.agroPlusActive.set(this.readAgroPlusMembership());
+    effect(onCleanup => {
+      const userId = this.auth.currentUserId();
+      this.agroPlusActive.set(false);
+      this.feedbackMessage.set('');
+      if (!userId || !isPlatformBrowser(this.platformId)) return;
+      const request = this.couponCatalog.membership().subscribe({
+        next: active => { if (active) this.agroPlusActive.set(true); },
+        error: () => this.feedbackMessage.set('Não foi possível consultar o Agro+.'),
+      });
+      onCleanup(() => request.unsubscribe());
+    });
     effect(() => {
       this.couponCatalog.day();
       this.expandedCouponCode.set(null);
@@ -357,17 +369,15 @@ export class StoreBenefitsComponent {
   }
 
   applyCoupon(coupon: CouponModel): void {
-    if (!this.couponCatalog.find(coupon.code)) {
-      this.feedbackMessage.set('Este cupom venceu. Escolha um dos cupons de hoje.');
-      return;
-    }
     if (this.isAgroPlusCoupon(coupon) && !this.agroPlusActive()) {
       this.router.navigate(['/agro-plus']);
       return;
     }
 
-    this.cart.applyCoupon(coupon.code);
-    this.feedbackMessage.set(`Cupom ${coupon.code} aplicado. O desconto aparecerá no carrinho.`);
+    this.feedbackMessage.set('Validando cupom…');
+    this.cart.applyCoupon(coupon.code, error => {
+      this.feedbackMessage.set(error ?? `Cupom ${coupon.code} aplicado. O desconto aparecerá no carrinho.`);
+    });
   }
 
   activateAgroPlus(): void {
@@ -376,19 +386,16 @@ export class StoreBenefitsComponent {
       return;
     }
 
-    const userId = this.auth.currentUserId() || this.auth.getId();
-
-    if (!userId) {
-      this.router.navigate(['/login']);
-      return;
-    }
-
-    if (isPlatformBrowser(this.platformId)) {
-      localStorage.setItem(this.membershipKey(userId), 'active');
-    }
-
-    this.agroPlusActive.set(true);
-    this.feedbackMessage.set('Assinatura Agro+ ativada. Seu cupom exclusivo já está disponível.');
+    const userId = this.auth.currentUserId();
+    this.feedbackMessage.set('Ativando Agro+…');
+    this.couponCatalog.activateAgroPlus().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: active => {
+        if (this.auth.currentUserId() !== userId) return;
+        this.agroPlusActive.set(active);
+        this.feedbackMessage.set(active ? 'Agro+ ativado. Seu cupom exclusivo já está disponível.' : 'Não foi possível ativar o Agro+.');
+      },
+      error: () => this.feedbackMessage.set('Não foi possível ativar o Agro+. Tente novamente.'),
+    });
   }
 
   applyAgroPlusCoupon(): void {
@@ -444,19 +451,6 @@ export class StoreBenefitsComponent {
       style: 'currency',
       currency: 'BRL',
     }).format(value);
-  }
-
-  private readAgroPlusMembership(): boolean {
-    if (!isPlatformBrowser(this.platformId) || !this.auth.isLoggedIn()) {
-      return false;
-    }
-
-    const userId = this.auth.currentUserId() || this.auth.getId();
-    return Boolean(userId && localStorage.getItem(this.membershipKey(userId)) === 'active');
-  }
-
-  private membershipKey(userId: string): string {
-    return `agro-plus-membership-${userId}`;
   }
 
   private couponCategories(coupon: CouponModel): CouponFilter[] {
