@@ -10,6 +10,9 @@ export const PAYMENT_METHODS = [
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+export const SHIPPING_OPTIONS = ['economic', 'express'] as const;
+export type ShippingOption = (typeof SHIPPING_OPTIONS)[number];
+
 export const STATUS = [
   'PENDING',
   'CONFIRMED',
@@ -94,6 +97,9 @@ export class Order {
   @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
   userId: Types.ObjectId;
 
+  @Prop({ required: true, enum: SHIPPING_OPTIONS, type: String, default: 'economic' })
+  shippingOption: ShippingOption;
+
   @Prop({ required: true, enum: PAYMENT_METHODS, type: String })
   paymentMethod: PaymentMethod;
 
@@ -133,3 +139,4 @@ export class Order {
 export const OrderSchema = SchemaFactory.createForClass(Order);
 OrderSchema.index({ userId: 1, createdAt: -1 });
 OrderSchema.index({ status: 1, createdAt: -1 });
+OrderSchema.index({ createdAt: -1 });

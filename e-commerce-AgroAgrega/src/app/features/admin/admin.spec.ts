@@ -3,20 +3,34 @@ import { provideRouter } from '@angular/router';
 import { AdminComponent } from './admin';
 import { ProductService } from '@core/services/product/product.service';
 import { AuthAdminService } from '@core/services/auth/auth-admin.service';
+import { AdminOrdersApiService } from '@core/services/order/admin-orders-api.service';
 import { vi } from 'vitest';
 import { of } from 'rxjs';
+
+const adminOrdersApiMock = {
+  listOrders: vi.fn(),
+  updateStatus: vi.fn(),
+};
 
 // Verifica a criação da área administrativa, a alteração de senha e as
 // operações CRUD de produtos via API (somente administrador).
 describe('AdminComponent', () => {
   beforeEach(async () => {
+    adminOrdersApiMock.listOrders.mockReset();
+    adminOrdersApiMock.listOrders.mockReturnValue(of({ items: [], total: 0, page: 1, limit: 20 }));
+    adminOrdersApiMock.updateStatus.mockReset();
     localStorage.clear();
     sessionStorage.clear();
     vi.spyOn(window, 'alert').mockImplementation(() => {});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await TestBed.configureTestingModule({
       imports: [AdminComponent],
-      providers: [provideRouter([]), ProductService, AuthAdminService],
+      providers: [
+        provideRouter([]),
+        ProductService,
+        AuthAdminService,
+        { provide: AdminOrdersApiService, useValue: adminOrdersApiMock },
+      ],
     }).compileComponents();
   });
 
@@ -24,6 +38,51 @@ describe('AdminComponent', () => {
     const fixture = TestBed.createComponent(AdminComponent);
     const component = fixture.componentInstance;
     expect(component).toBeTruthy();
+  });
+
+  it('carrega pedidos reais e atualiza status pela API da T26', () => {
+    const apiOrder = {
+      _id: 'order-api-1',
+      status: 'PENDING' as const,
+      createdAt: '2026-12-14T12:00:00.000Z',
+      totalCents: 12500,
+      items: [{ quantity: 2 }],
+      shippingAddress: { fullName: 'Cliente da API' },
+    };
+
+    adminOrdersApiMock.listOrders.mockReturnValue(
+      of({ items: [apiOrder], total: 1, page: 1, limit: 20 }),
+    );
+
+    const fixture = TestBed.createComponent(AdminComponent);
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    expect(component.orders()).toEqual([
+      {
+        id: 'order-api-1',
+        customerName: 'Cliente da API',
+        date: new Date('2026-12-14T12:00:00.000Z'),
+        total: 125,
+        status: 'pending',
+        itemsCount: 2,
+      },
+    ]);
+
+    adminOrdersApiMock.updateStatus.mockReturnValue(of({ ...apiOrder, status: 'CONFIRMED' }));
+    adminOrdersApiMock.listOrders.mockReturnValue(
+      of({
+        items: [{ ...apiOrder, status: 'CONFIRMED' }],
+        total: 1,
+        page: 1,
+        limit: 20,
+      }),
+    );
+
+    component.updateOrderStatus(component.orders()[0], 'processing');
+
+    expect(adminOrdersApiMock.updateStatus).toHaveBeenCalledWith('order-api-1', 'CONFIRMED');
+    expect(component.orders()[0].status).toBe('processing');
   });
 
   it('should open and save password modal with valid data', () => {
@@ -94,5 +153,9 @@ describe('AdminComponent', () => {
     expect(reopened.notificationPreferences()).toEqual({ orders: false, promotions: true });
   });
 
-  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+  });
 });

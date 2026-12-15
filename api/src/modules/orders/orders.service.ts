@@ -17,9 +17,10 @@ import { CepLookupService } from '../../common/services/cep-lookup.service.js';
 import { User } from '../users/schemas/user.schema.js';
 import { Product } from '../products/schemas/product.schema.js';
 import { Coupon } from '../coupons/schemas/coupon.schema.js';
-import { Order, type PaymentMethod } from './schemas/order.schema.js';
+import { Order, type PaymentMethod, type Status } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
 import type { ShippingQuoteDto } from './dto/shipping-quote.dto.js';
+import type { ListAdminOrdersQueryDto } from './dto/list-admin-orders.dto.js';
 import { ShippingCalculatorService } from './services/shipping-calculator.service.js';
 
 function saoPauloDateKey(date: Date): string {
@@ -35,6 +36,14 @@ function saoPauloDateKey(date: Date): string {
 
   return `${part('year')}${part('month')}${part('day')}`;
 }
+
+const STATUS_TRANSITIONS: Record<Status, readonly Status[]> = {
+  PENDING: ['CONFIRMED', 'CANCELLED'],
+  CONFIRMED: ['SHIPPED', 'CANCELLED'],
+  SHIPPED: ['DELIVERED'],
+  DELIVERED: [],
+  CANCELLED: [],
+};
 
 @Injectable()
 export class OrdersService {
@@ -197,16 +206,29 @@ export class OrdersService {
 
             subtotalCents += itemSubtotalCents;
 
-            shippingCents += this.shippingCalculator.calculateEconomicShipping(
-              {
-                title: product.title,
-                category: product.category,
-                priceCents: unitPriceCents,
-                originCep: product.originCep,
-              },
-              item.quantity,
-              destination,
+            const shippingOptions =
+              this.shippingCalculator.calculateShippingOptions(
+                {
+                  title: product.title,
+                  category: product.category,
+                  priceCents: unitPriceCents,
+                  originCep: product.originCep,
+                },
+                item.quantity,
+                destination,
+              );
+
+            const selectedShippingOption = shippingOptions.find(
+              (option) => option.id === (dto.shippingOption ?? 'economic'),
             );
+
+            if (!selectedShippingOption) {
+              throw new BadRequestException(
+                'A opção de entrega selecionada não está disponível.',
+              );
+            }
+
+            shippingCents += selectedShippingOption.priceCents;
 
             orderItems.push({
               productId: product._id,
@@ -262,6 +284,7 @@ export class OrdersService {
               {
                 userId: user._id,
                 paymentMethod: dto.paymentMethod as PaymentMethod,
+                shippingOption: dto.shippingOption ?? 'economic',
                 items: orderItems,
                 subtotalCents,
                 discountCents,
@@ -294,6 +317,171 @@ export class OrdersService {
       }
 
       return createdOrder;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async findMyOrders(userId: string) {
+    return this.orderModel.find({ userId }).sort({ createdAt: -1 }).exec();
+  }
+
+  async findAllAdminOrders(query: ListAdminOrdersQueryDto) {
+    const filter = query.status ? { status: query.status } : {};
+    const skip = (query.page - 1) * query.limit;
+
+    const [items, total] = await Promise.all([
+      this.orderModel
+        .find(filter)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(query.limit)
+        .exec(),
+      this.orderModel.countDocuments(filter).exec(),
+    ]);
+
+    return {
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+    };
+  }
+
+  async findMyOrderById(userId: string, orderId: string) {
+    const order = await this.orderModel
+      .findOne({
+        _id: orderId,
+        userId,
+      })
+      .exec();
+
+    if (!order) {
+      throw new NotFoundException('Pedido não encontrado.');
+    }
+
+    return order;
+  }
+
+  async cancelOrder(userId: string, orderId: string) {
+    return this.transitionOrderStatus(orderId, 'CANCELLED', {
+      userId,
+      allowedCurrentStatuses: ['PENDING'],
+    });
+  }
+
+  /**
+   * Atualiza o status de um pedido respeitando a máquina de estados.
+   * Repetições do mesmo status são idempotentes.
+   */
+  async updateStatus(orderId: string, nextStatus: Status) {
+    return this.transitionOrderStatus(orderId, nextStatus);
+  }
+
+  private async transitionOrderStatus(
+    orderId: string,
+    nextStatus: Status,
+    options: {
+      userId?: string;
+      allowedCurrentStatuses?: readonly Status[];
+    } = {},
+  ) {
+    const session = await this.connection.startSession();
+
+    try {
+      const updatedOrder = await session.withTransaction(
+        async () => {
+          const orderFilter = {
+            _id: orderId,
+            ...(options.userId ? { userId: options.userId } : {}),
+          };
+
+          const order = await this.orderModel
+            .findOne(orderFilter)
+            .session(session)
+            .exec();
+
+          if (!order) {
+            throw new NotFoundException('Pedido não encontrado.');
+          }
+
+          if (
+            options.allowedCurrentStatuses &&
+            !options.allowedCurrentStatuses.includes(order.status)
+          ) {
+            throw new ConflictException(
+              'Somente pedidos pendentes podem ser cancelados pelo cliente.',
+            );
+          }
+
+          // Repetições de eventos externos não atualizam nem repõem estoque.
+          if (order.status === nextStatus) {
+            return order;
+          }
+
+          if (!STATUS_TRANSITIONS[order.status].includes(nextStatus)) {
+            throw new ConflictException(
+              `Não é permitido alterar o status de ${order.status} para ${nextStatus}.`,
+            );
+          }
+
+          // A condição de status atual impede atualizações concorrentes
+          // de sobrescreverem uma transição já realizada.
+          const updated = await this.orderModel
+            .findOneAndUpdate(
+              {
+                ...orderFilter,
+                status: order.status,
+              },
+              {
+                $set: { status: nextStatus },
+              },
+              { new: true },
+            )
+            .session(session)
+            .exec();
+
+          if (!updated) {
+            throw new ConflictException(
+              'O status do pedido foi alterado por outra operação. Atualize e tente novamente.',
+            );
+          }
+
+          if (nextStatus === 'CANCELLED') {
+            // A restauração participa da mesma transação da mudança de status.
+            for (const item of order.items) {
+              const result = await this.productModel
+                .updateOne(
+                  { _id: item.productId },
+                  { $inc: { stock: item.quantity } },
+                )
+                .session(session)
+                .exec();
+
+              if (result.modifiedCount !== 1) {
+                throw new InternalServerErrorException(
+                  `Não foi possível restaurar o estoque do produto "${item.title}".`,
+                );
+              }
+            }
+          }
+
+          return updated;
+        },
+        {
+          readPreference: 'primary',
+          readConcern: { level: 'snapshot' },
+          writeConcern: { w: 'majority' },
+        },
+      );
+
+      if (!updatedOrder) {
+        throw new InternalServerErrorException(
+          'Não foi possível confirmar a atualização do pedido.',
+        );
+      }
+
+      return updatedOrder;
     } finally {
       await session.endSession();
     }

@@ -36,7 +36,7 @@ export class PaymentsService {
       });
     }
     const idempotencyKey = await this.reservePreferenceRequest(orderId, userId, order);
-    const frontendUrl = this.configService.getOrThrow('FRONTEND_URL', { infer: true });
+    const [frontendUrl] = this.configService.getOrThrow('FRONTEND_URL', { infer: true });
     const backUrl = (result: string) => {
       const url = new URL('/orders', frontendUrl);
       url.searchParams.set('payment', result);

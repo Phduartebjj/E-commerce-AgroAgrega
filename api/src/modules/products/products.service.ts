@@ -12,7 +12,7 @@ import type {
   ProductSortOption,
 } from './dto/list-products.dto.js';
 
-type LeanProduct = Product & {
+export type LeanProduct = Product & {
   _id: Types.ObjectId;
   __v?: number;
 };
@@ -23,7 +23,7 @@ const SORT_MAP: Record<ProductSortOption, Record<string, SortOrder>> = {
   'price-desc': { priceCents: -1, _id: 1 },
 };
 
-function toProductResponse(doc: LeanProduct) {
+export function toProductResponse(doc: LeanProduct) {
   const { _id, __v, ...rest } = doc;
   return {
     id: _id.toString(),

@@ -52,7 +52,7 @@
     <section *ngIf="activeTab() === 'dashboard'" class="tab-section">
       <header class="section-header">
         <h2>Dashboard</h2>
-        <p>Resumo geral do seu negócio</p>
+        <p>Pedidos mostram o total geral; receita e ticket médio consideram até {{ ordersPageSize }} pedidos da página atual.</p>
       </header>
 
       <div class="metrics-grid">
@@ -68,7 +68,7 @@
         </div>
         <div class="metric-card">
           <span class="metric-icon">💰</span>
-          <h3>Receita Total</h3>
+          <h3>Receita dos pedidos carregados</h3>
           <p class="metric-value">{{ metrics().totalRevenue | currency: 'BRL' }}</p>
         </div>
         <div class="metric-card">
@@ -109,7 +109,7 @@
           <h3>Estatísticas</h3>
           <ul class="stats-list">
             <li>
-              <span>Ticket Médio:</span>
+              <span>Ticket médio dos pedidos carregados:</span>
               <strong>{{ metrics().avgOrderValue | currency: 'BRL' }}</strong>
             </li>
             <li>
@@ -223,7 +223,13 @@
                 <p class="product-description">{{ product.description }}</p>
                 <div class="product-actions">
                   <button class="btn-icon" (click)="editProduct(product)" title="Editar">✏️</button>
-                  <button class="btn-icon btn-icon--danger" (click)="deleteProduct(product.id)" title="Deletar">🗑️</button>
+                  <button
+                    class="btn-icon btn-icon--danger"
+                    (click)="deleteProduct(product.id)"
+                    title="Deletar"
+                  >
+                    🗑️
+                  </button>
                 </div>
               </div>
             </div>
@@ -232,11 +238,10 @@
       </div>
     </section>
 
-
     <section *ngIf="activeTab() === 'orders'" class="tab-section">
       <header class="section-header">
         <h2>Gestão de Pedidos</h2>
-        <p>{{ filteredOrders().length }} pedido(s) encontrado(s)</p>
+        <p>{{ ordersTotal() }} pedido(s) encontrado(s)</p>
       </header>
 
       <div class="filters-bar">
@@ -267,8 +272,15 @@
         </div>
       </div>
 
+      <p *ngIf="ordersError()" class="orders-error" role="alert">
+        {{ ordersError() }}
+      </p>
+
       <div class="table-wrapper">
-        <table class="data-table" *ngIf="filteredOrders().length; else emptyOrders">
+        <table
+          class="data-table"
+          *ngIf="!ordersLoading() && filteredOrders().length; else emptyOrders"
+        >
           <thead>
             <tr>
               <th>Pedido</th>
@@ -282,7 +294,9 @@
           </thead>
           <tbody>
             <tr *ngFor="let order of filteredOrders()">
-              <td><strong>{{ order.id }}</strong></td>
+              <td>
+                <strong>{{ order.id }}</strong>
+              </td>
               <td>{{ order.customerName }}</td>
               <td>{{ order.date | date: 'dd/MM/yyyy' }}</td>
               <td class="center">{{ order.itemsCount }}</td>
@@ -298,7 +312,7 @@
                   [ngModel]="order.status"
                   (ngModelChange)="updateOrderStatus(order, $event)"
                 >
-                  <option *ngFor="let status of statusOptions" [value]="status">
+                  <option *ngFor="let status of availableStatuses(order)" [value]="status">
                     {{ status }}
                   </option>
                 </select>
@@ -308,8 +322,36 @@
         </table>
 
         <ng-template #emptyOrders>
-          <p class="empty-state">Nenhum pedido encontrado para esse filtro.</p>
+          <p class="empty-state">
+            {{
+              ordersLoading()
+                ? 'Carregando pedidos...'
+                : 'Nenhum pedido encontrado para esse filtro.'
+            }}
+          </p>
         </ng-template>
+      </div>
+
+      <div class="orders-pagination" *ngIf="ordersTotal() > ordersPageSize">
+        <span>Página {{ ordersPage() }} de {{ ordersPageCount() }}</span>
+        <div>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            (click)="changeOrdersPage(-1)"
+            [disabled]="ordersPage() <= 1 || ordersLoading()"
+          >
+            Anterior
+          </button>
+          <button
+            type="button"
+            class="btn btn-secondary"
+            (click)="changeOrdersPage(1)"
+            [disabled]="ordersPage() >= ordersPageCount() || ordersLoading()"
+          >
+            Próxima
+          </button>
+        </div>
       </div>
     </section>
 
@@ -343,7 +385,9 @@
           </thead>
           <tbody>
             <tr *ngFor="let client of filteredClients()">
-              <td><strong>{{ client.name }}</strong></td>
+              <td>
+                <strong>{{ client.name }}</strong>
+              </td>
               <td>{{ client.email }}</td>
               <td>{{ client.phone }}</td>
               <td>{{ client.joinDate | date: 'dd/MM/yyyy' }}</td>
@@ -370,19 +414,27 @@
           <h3>Perfil da Loja</h3>
           <div class="setting-item">
             <label>Nome da Loja:</label>
-            <p><strong>{{ storeName() }}</strong></p>
+            <p>
+              <strong>{{ storeName() }}</strong>
+            </p>
           </div>
           <div class="setting-item">
             <label>Email de Contato:</label>
-            <p><strong>{{ storeEmail() }}</strong></p>
+            <p>
+              <strong>{{ storeEmail() }}</strong>
+            </p>
           </div>
           <div class="setting-item">
             <label>Telefone:</label>
-            <p><strong>{{ storePhone() }}</strong></p>
+            <p>
+              <strong>{{ storePhone() }}</strong>
+            </p>
           </div>
           <div class="setting-item">
             <label>Localização:</label>
-            <p><strong>{{ storeCity() }}</strong></p>
+            <p>
+              <strong>{{ storeCity() }}</strong>
+            </p>
           </div>
           <button class="btn btn-primary" (click)="openProfileModal()">✏️ Editar Perfil</button>
         </div>
@@ -391,21 +443,30 @@
           <h3>Notificações</h3>
           <div class="toggle-item">
             <label for="notify-orders">Notificar sobre novos pedidos</label>
-            <input id="notify-orders" type="checkbox" [checked]="notificationPreferences().orders" (change)="setNotificationPreference('orders', $any($event.target).checked)" />
+            <input
+              id="notify-orders"
+              type="checkbox"
+              [checked]="notificationPreferences().orders"
+              (change)="setNotificationPreference('orders', $any($event.target).checked)"
+            />
           </div>
           <div class="toggle-item">
             <label for="notify-promotions">Notificar sobre promoções</label>
-            <input id="notify-promotions" type="checkbox" [checked]="notificationPreferences().promotions" (change)="setNotificationPreference('promotions', $any($event.target).checked)" />
+            <input
+              id="notify-promotions"
+              type="checkbox"
+              [checked]="notificationPreferences().promotions"
+              (change)="setNotificationPreference('promotions', $any($event.target).checked)"
+            />
           </div>
         </div>
 
         <div class="settings-card">
           <h3>Segurança</h3>
           <div class="setting-item">
-            <button class="btn btn-secondary" (click)="openPasswordModal()">🔐 Alterar Senha</button>
-          </div>
-          <div class="setting-item">
-            <button class="btn btn-secondary" (click)="clearHistory()">🗑️ Limpar Histórico</button>
+            <button class="btn btn-secondary" (click)="openPasswordModal()">
+              🔐 Alterar Senha
+            </button>
           </div>
         </div>
 
@@ -470,7 +531,9 @@
 
         <div class="modal-actions">
           <button type="submit" class="btn btn-primary">💾 Salvar</button>
-          <button type="button" class="btn btn-secondary" (click)="closePasswordModal()">✕ Cancelar</button>
+          <button type="button" class="btn btn-secondary" (click)="closePasswordModal()">
+            ✕ Cancelar
+          </button>
         </div>
       </form>
     </div>
@@ -532,7 +595,9 @@
 
         <div class="modal-actions">
           <button type="submit" class="btn btn-primary">💾 Salvar</button>
-          <button type="button" class="btn btn-secondary" (click)="closeProfileModal()">✕ Cancelar</button>
+          <button type="button" class="btn btn-secondary" (click)="closeProfileModal()">
+            ✕ Cancelar
+          </button>
         </div>
       </form>
     </div>
