@@ -9,6 +9,8 @@ import { routes } from './app.routes';
 
 import { provideClientHydration, withEventReplay } from '@angular/platform-browser';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
+import { PAYMENT_API_URL } from './core/services/payment-api.service';
+import { environment } from '../environments/environment';
 
 registerLocaleData(localePt);
 
@@ -17,6 +19,8 @@ export const appConfig: ApplicationConfig = {
     { provide: LOCALE_ID, useValue: 'pt-BR' },
     provideBrowserGlobalErrorListeners(),
     provideHttpClient(withFetch(), withInterceptors([authInterceptor, networkErrorInterceptor])),
+
+    { provide: PAYMENT_API_URL, useValue: environment.paymentApiUrl },
 
     provideRouter(
       routes,

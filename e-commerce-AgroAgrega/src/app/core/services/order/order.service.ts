@@ -141,24 +141,6 @@ export class OrderService {
     this.orders.update((orders) => orders.map((order) => order.id === orderId ? { ...order, status } : order));
   }
 
-  updateOrderStatusByMercadoPagoId(
-    mercadoPagoOrderId: string,
-    status: OrderStatus,
-  ): void {
-    this.orders.update((orders) => {
-      return orders.map((order) => {
-        if (order.mercadoPagoOrderId === mercadoPagoOrderId) {
-          return {
-            ...order,
-            status,
-          };
-        }
-
-        return order;
-      });
-    });
-  }
-
   createOrder(
     cartItem: CartItemModel[],
     customerName: string,
@@ -168,7 +150,7 @@ export class OrderService {
     paymentMethod: OrderPaymentMethod,
     address: AddressModel,
     status: OrderStatus = OrderStatus.Pending,
-    mercadoPagoOrderId?: string,
+    mercadoPagoPreferenceId?: string,
   ): void {
     const userId = this.auth.currentUserId();
 
@@ -179,7 +161,7 @@ export class OrderService {
 
     const newOrder: OrderModel = {
       id: globalThis.crypto.randomUUID(),
-      mercadoPagoOrderId,
+      mercadoPagoPreferenceId,
       userId,
       customerName,
       items: cartItem.map((item) => ({

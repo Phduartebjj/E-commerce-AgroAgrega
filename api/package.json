@@ -34,6 +34,7 @@
     "@nestjs/throttler": "^6.8.0",
     "bcryptjs": "^3.0.3",
     "google-auth-library": "^11.4.0",
+    "mercadopago": "^3.7.0",
     "helmet": "^9.0.0",
     "mongoose": "^9.13.2",
     "reflect-metadata": "^0.2.2",

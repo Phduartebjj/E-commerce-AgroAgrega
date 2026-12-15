@@ -450,6 +450,12 @@ describe('OrdersService', () => {
     expect(payload.totalCents).toBe(81980);
   });
 
+  it('não aplica desconto Pix antes da escolha de meio no Checkout Pro', async () => {
+    const { service, orderCreate } = makeHarness();
+    await service.createOrder(userId.toString(), { ...validDto, paymentMethod: 'MERCADO_PAGO' });
+    expect(orderCreate.mock.calls[0][0][0].discountCents).toBe(0);
+  });
+
   it('rejeita produto inexistente ou inativo', async () => {
     const { service, orderCreate, productModel, abortTransaction } =
       makeHarness({
