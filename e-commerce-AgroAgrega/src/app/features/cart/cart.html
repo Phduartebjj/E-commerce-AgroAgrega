@@ -15,6 +15,10 @@
     <a class="continue-shopping" routerLink="/products">Continuar comprando</a>
   </section>
 
+  @if (syncFailed()) {
+    <p role="alert">Não foi possível sincronizar o carrinho. Confira sua conexão e sua sessão. As alterações podem não aparecer em outro navegador.</p>
+  }
+
   @if (isEmpty()) {
     <section class="empty-cart" aria-labelledby="empty-cart-title">
       <span class="empty-cart__icon" aria-hidden="true"></span>

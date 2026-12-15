@@ -38,6 +38,14 @@ export class ProductsService {
     private readonly productModel: Model<Product>,
   ) {}
 
+  async findActiveByIds(ids: string[]) {
+    const docs = await this.productModel
+      .find({ _id: { $in: ids }, active: true })
+      .lean<LeanProduct[]>()
+      .exec();
+    return docs.map(toProductResponse);
+  }
+
   /**
    * Cria um novo produto no catálogo.
    * O sellerId vem do token do usuário autenticado (ADMIN).

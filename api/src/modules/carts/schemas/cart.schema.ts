@@ -19,7 +19,7 @@ export class CartItem {
 }
 
 export const CartItemSchema = SchemaFactory.createForClass(CartItem);
-@Schema({ timestamps: true })
+@Schema({ timestamps: true, optimisticConcurrency: true })
 export class Cart {
   @Prop({ type: Types.ObjectId, ref: 'User', unique: true, required: true })
   userId: Types.ObjectId;

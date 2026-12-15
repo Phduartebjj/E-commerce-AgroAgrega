@@ -27,6 +27,7 @@ export class CartComponent {
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly cartItems = this.cart.getCartItems();
+  readonly syncFailed = this.cart.syncFailed;
   readonly totalItens = this.cart.totalCartItens;
   readonly isEmpty = this.cart.isEmpty;
   readonly coupon = this.cart.coupon;
