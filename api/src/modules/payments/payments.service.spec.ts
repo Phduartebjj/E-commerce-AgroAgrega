@@ -13,7 +13,7 @@ vi.mock('mercadopago', () => ({
 const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
 const ownerId = '665f1a2b3c4d5e6f7a8b9c0e';
 const initPoint = 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123';
-function harness(initial?: Record<string, unknown> | null, token = 'token', failSave = false) {
+function harness(initial?: Record<string, unknown> | null, token = 'token', failSave = false, apiPublicUrl?: string) {
   let order: Record<string, unknown> | null = initial === undefined ? {
     _id: new Types.ObjectId(orderId), userId: new Types.ObjectId(ownerId),
     status: 'PENDING', totalCents: 73982,
@@ -41,7 +41,7 @@ function harness(initial?: Record<string, unknown> | null, token = 'token', fail
   }));
   const model = { findOne, findOneAndUpdate, updateOne } as unknown as Model<Order>;
   const config = {
-    get: vi.fn((key: string) => key === 'MP_ACCESS_TOKEN' ? token : undefined),
+    get: vi.fn((key: string) => key === 'MP_ACCESS_TOKEN' ? token : key === 'API_PUBLIC_URL' ? apiPublicUrl : undefined),
     getOrThrow: vi.fn(() => ['http://localhost:4200']),
   } as unknown as ConfigService<Env, true>;
   return { service: new PaymentsService(model, config), findOne, findOneAndUpdate, updateOne, getOrder: () => order };
@@ -73,6 +73,12 @@ describe('PaymentsService', () => {
       expect.objectContaining({ _id: orderId, userId: ownerId }),
       { $set: { mercadoPagoPreferenceId: 'preference-123' } },
     );
+  });
+
+  it('sends notification_url when API_PUBLIC_URL is configured', async () => {
+    await harness(undefined, 'token', false, 'https://api.agroagrega.test').service.createPayment(orderId, ownerId);
+    expect(createPreference.mock.calls[0][0].body.notification_url)
+      .toBe('https://api.agroagrega.test/api/v1/payments/webhook');
   });
 
   it('hides another user’s order and rejects ineligible or duplicate orders', async () => {
