@@ -9,6 +9,9 @@ export const PAYMENT_METHODS = [
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+export const SHIPPING_OPTIONS = ['economic', 'express'] as const;
+export type ShippingOption = (typeof SHIPPING_OPTIONS)[number];
+
 export const STATUS = [
   'PENDING',
   'CONFIRMED',
@@ -92,6 +95,9 @@ export const ShippingAddressSchema =
 export class Order {
   @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
   userId: Types.ObjectId;
+
+  @Prop({ required: true, enum: SHIPPING_OPTIONS, type: String, default: 'economic' })
+  shippingOption: ShippingOption;
 
   @Prop({ required: true, enum: PAYMENT_METHODS, type: String })
   paymentMethod: PaymentMethod;

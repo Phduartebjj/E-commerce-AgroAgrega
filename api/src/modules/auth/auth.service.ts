@@ -142,10 +142,10 @@ export class AuthService {
       return response;
     }
 
-    const resetUrl = new URL(
-      '/reset-password',
-      this.configService.getOrThrow<string>('FRONTEND_URL'),
-    );
+    const [frontendUrl] =
+      this.configService.getOrThrow<string[]>('FRONTEND_URL');
+
+    const resetUrl = new URL('/reset-password', frontendUrl);
 
     resetUrl.searchParams.set('token', token);
 

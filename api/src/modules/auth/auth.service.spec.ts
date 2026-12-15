@@ -43,7 +43,7 @@ const makeService = () => {
       }
 
       if (key === 'FRONTEND_URL') {
-        return 'http://localhost:4200';
+        return ['http://localhost:4200'];
       }
 
       throw new Error(`Configuração não encontrada: ${key}`);

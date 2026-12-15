@@ -164,10 +164,13 @@ describe('UsersService profile updates', () => {
     }),
   });
 
-  it('persists avatar photo and preferences and returns the photo', async () => {
+  it('persists profile fields and returns only the profile data', async () => {
     const { service, userModel } = makeService();
     const updatedUser = {
       id: userId,
+      email: 'cliente@example.com',
+      role: 'USER',
+      avatarPreset: 'farmer',
       avatarPhoto: 'data:image/jpeg;base64,/9j/',
       notificationPreferences: { ordersNotification: false },
     };
@@ -190,7 +193,11 @@ describe('UsersService profile updates', () => {
       { returnDocument: 'after', runValidators: true },
     );
     expect(updateQuery.select).toHaveBeenCalledWith('+avatarPhoto');
-    expect(result).toEqual(updatedUser);
+    expect(result).toEqual({
+      avatarPreset: updatedUser.avatarPreset,
+      avatarPhoto: updatedUser.avatarPhoto,
+      notificationPreferences: updatedUser.notificationPreferences,
+    });
   });
 
   it('clears the custom photo when selecting a preset avatar', async () => {

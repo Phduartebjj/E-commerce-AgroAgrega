@@ -79,7 +79,11 @@ export class UsersService {
       throw new NotFoundException('Usuário não encontrado.');
     }
 
-    return user;
+    return {
+      avatarPreset: user.avatarPreset,
+      avatarPhoto: user.avatarPhoto,
+      notificationPreferences: user.notificationPreferences,
+    };
   }
 
   async listFavorites(userId: string) {
