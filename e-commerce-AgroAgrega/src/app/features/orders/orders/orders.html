@@ -36,7 +36,15 @@
       <span>Não foi possível confirmar o pagamento.</span>
     </div>
   }
+  @if (ordersLoading()) {
+    <p role="status">Carregando pedidos...</p>
+  }
 
+  @if (ordersError()) {
+    <p class="payment-error" role="alert">
+      {{ ordersError() }}
+    </p>
+  }
   <div class="orders-table" role="table" aria-label="Lista de pedidos">
     <div class="orders-table-header" role="row">
       <div role="columnheader">Pedido</div>
