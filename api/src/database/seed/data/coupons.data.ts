@@ -1,5 +1,5 @@
 export const SEED_COUPONS = [
-  { code: 'AGRO20', discountPercent: 20 },
+  { code: 'AGRO20', discountPercent: 20, membersOnly: true },
   { code: 'BEMVINDO10', discountPercent: 10 },
   { code: 'CAMPO15', discountPercent: 15 },
   { code: 'SAFRA12', discountPercent: 12 },

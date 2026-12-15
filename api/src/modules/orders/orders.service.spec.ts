@@ -11,6 +11,8 @@ import { vi } from 'vitest';
 import type { CepLookupService } from '../../common/services/cep-lookup.service.js';
 import type { User } from '../users/schemas/user.schema.js';
 import type { Product } from '../products/schemas/product.schema.js';
+import { CouponsService } from '../coupons/coupons.service.js';
+import type { CartsService } from '../carts/carts.service.js';
 import type { Coupon } from '../coupons/schemas/coupon.schema.js';
 import type { Order } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
@@ -252,7 +254,11 @@ function makeHarness(
   const service = new OrdersService(
     orderModel as unknown as Model<Order>,
     productModel as unknown as Model<Product>,
-    couponModel as unknown as Model<Coupon>,
+    new CouponsService(
+      couponModel as unknown as Model<Coupon>,
+      userModel as unknown as Model<User>,
+      {} as CartsService,
+    ),
     userModel as unknown as Model<User>,
     cepLookupService as unknown as CepLookupService,
     shippingCalculator as unknown as ShippingCalculatorService,
@@ -567,7 +573,7 @@ describe('OrdersService', () => {
         ...validDto,
         couponCode: 'AGRO20-20000101',
       }),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow(NotFoundException);
     expect(couponModel.findOne).not.toHaveBeenCalled();
     expect(orderCreate).not.toHaveBeenCalled();
     expect(abortTransaction).toHaveBeenCalledTimes(1);

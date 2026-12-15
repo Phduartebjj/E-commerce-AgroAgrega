@@ -154,9 +154,11 @@ temporário com nome aleatório.
 
 | Método | Rota | Observação |
 | :--- | :--- | :--- |
-| POST | `/coupons/validate` 🔒 | `{ code, subtotalCents }` → `{ code, discountCents }` |
+| POST | `/coupons/validate` 🔒 | `{ code }` → `{ code, discountPercent, discountCents }` |
 | POST | `/coupons` 👑 | criar cupom |
-| POST | `/users/me/agro-plus` 🔒 | ativar Agro+ (libera cupons de membro) |
+| POST | `/users/me/agro-plus` 🔒 | ativar Agro+ → `{ active, activatedAt }` (preserva a primeira ativação) |
+
+A prévia usa o subtotal do carrinho salvo. O pedido recalcula o desconto sobre os itens comprados. O código pode ser da campanha ou incluir o sufixo `-AAAAMMDD` do dia em São Paulo. Código ausente no banco, inativo ou de outro dia retorna 404 `COUPON_NOT_FOUND`. Fora da validade retorna 422 `COUPON_EXPIRED`. Um cupom exclusivo sem Agro+ ativo retorna 403 `COUPON_MEMBERS_ONLY`.
 
 ### Orders (T23, T26) - Lorran
 

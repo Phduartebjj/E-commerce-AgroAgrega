@@ -25,6 +25,7 @@ async function bootstrap() {
   const swaggerConfig = new DocumentBuilder()
     .setTitle('AgroAgrega API')
     .setDescription('Documentação da API AgroAgrega.')
+    .addBearerAuth()
     .setVersion('1.0.0')
     .build();
   const openApiDocument = SwaggerModule.createDocument(app, swaggerConfig);

@@ -38,6 +38,24 @@ export class UsersService {
     private readonly productsService: ProductsService,
   ) {}
 
+  async activateAgroPlus(userId: string) {
+    this.validateId(userId);
+    // Only the first activation sets the timestamp, even for simultaneous requests.
+    const activated = await this.userModel
+      .findOneAndUpdate(
+        { _id: userId, 'agroPlus.active': { $ne: true } },
+        { $set: { agroPlus: { active: true, activatedAt: new Date() } } },
+        { returnDocument: 'after', projection: { agroPlus: 1 } },
+      )
+      .lean()
+      .exec();
+    const user =
+      activated ??
+      (await this.userModel.findById(userId, 'agroPlus').lean().exec());
+    if (!user) throw new NotFoundException('Usuário não encontrado.');
+    return user.agroPlus;
+  }
+
   async listFavorites(userId: string) {
     this.validateId(userId);
     const user = await this.userModel

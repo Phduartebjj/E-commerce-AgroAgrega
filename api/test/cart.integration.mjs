@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { HttpExceptionFilter } from '../dist/common/filters/http-exception.filter.js';
 import { JwtService } from '@nestjs/jwt';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -32,6 +34,7 @@ await test('cart persists across sessions and reads current catalog prices', asy
   });
   assert.equal(db.name, dbName);
   app.setGlobalPrefix('api/v1');
+  app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());
   await app.init();
 
@@ -86,6 +89,43 @@ await test('cart persists across sessions and reads current catalog prices', asy
   assert.equal((await read(second)).items[0].quantity, 8);
   await merge([{ ...line, quantity: 99 }]).expect(200);
   assert.equal((await read(second)).items[0].quantity, 99);
+  await db.collection('users').insertOne({ _id: new Types.ObjectId(buyer) });
+  await db.collection('coupons').insertOne({
+    code: 'AGRO20',
+    active: true,
+    discountPercent: 20,
+    membersOnly: true,
+  });
+  const validateUrl = '/api/v1/coupons/validate';
+  const activateUrl = '/api/v1/users/me/agro-plus';
+  const spec = SwaggerModule.createDocument(
+    app,
+    new DocumentBuilder().addBearerAuth().build(),
+  );
+  for (const path of [validateUrl, activateUrl]) {
+    assert.ok(spec.paths[path].post.security[0].bearer);
+    assert.ok(spec.paths[path].post.responses[200]);
+  }
+  const validate = () => api.post(validateUrl).auth(first, { type: 'bearer' });
+  const activate = () => api.post(activateUrl).auth(second, { type: 'bearer' });
+  await api.post(validateUrl).expect(401);
+  await api.post(activateUrl).expect(401);
+  await validate().send({ code: 'AGRO20', subtotalCents: 1 }).expect(400);
+  const denied = await validate().send({ code: 'AGRO20' }).expect(403);
+  assert.equal(denied.body.error.code, 'COUPON_MEMBERS_ONLY');
+  const missing = await validate()
+    .send({ code: 'AGRO20-20200101' })
+    .expect(404);
+  assert.equal(missing.body.error.code, 'COUPON_NOT_FOUND');
+  const membership = (await activate().expect(200)).body.data;
+  assert.ok(membership.active && membership.activatedAt);
+  assert.deepEqual((await activate().expect(200)).body.data, membership);
+  const result = await validate().send({ code: ' agro20 ' }).expect(200);
+  assert.deepEqual(result.body.data, {
+    code: 'AGRO20',
+    discountPercent: 20,
+    discountCents: 19860,
+  });
   await put([]).expect(200);
   assert.deepEqual((await read(second)).items, []);
 });
