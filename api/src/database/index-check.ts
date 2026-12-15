@@ -13,7 +13,11 @@ type ExplainNode = {
   inputStage?: ExplainNode;
   inputStages?: ExplainNode[];
   queryPlanner?: { winningPlan?: ExplainNode };
-  executionStats?: { executionStages?: ExplainNode };
+  executionStats?: {
+    executionStages?: ExplainNode;
+    totalDocsExamined?: number;
+    nReturned?: number;
+  };
 };
 
 const objectId = new mongoose.Types.ObjectId();
@@ -41,7 +45,8 @@ async function explain(
   const result = (await query.explain('executionStats')) as ExplainNode;
   const plan = result.queryPlanner?.winningPlan?.stage ?? 'unknown';
   const examined = result.executionStats?.totalDocsExamined ?? 'unknown';
-  console.log(`${name}: ${plan}; totalDocsExamined=${examined}`);
+  const returned = result.executionStats?.nReturned ?? 'unknown';
+  console.log(`${name}: ${plan}; totalDocsExamined=${examined}; nReturned=${returned}`);
 
   if (hasCollectionScan(result)) {
     throw new Error(`${name} usou COLLSCAN; proponha/adicione um índice no schema.`);
