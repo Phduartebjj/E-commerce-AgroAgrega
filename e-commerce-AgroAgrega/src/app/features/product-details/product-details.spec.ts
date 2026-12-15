@@ -5,23 +5,20 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { ProductDetails } from './product-details';
 import { Cart } from '../../core/services/cart/cart.service';
-import { CepService } from '../../core/services/cep/cep';
+import { ShippingService } from '../../core/services/shipping/shipping.service';
 import { ProductService } from '../../core/services/product/product.service';
 import { TokenAuth } from '../../core/services/auth/token.service';
-import { CepModel } from '../../models/cep.model';
+import type { ShippingQuote } from '../../models/shipping';
 
 describe('ProductDetails', () => {
   const productId = '1dsoifjasdf-1234-5678-90ab-cdefghijklmn';
+  const shippingProductId = '507f1f77bcf86cd799439011';
   const referenceId = 'agro-040';
-  const address: CepModel = {
-    cep: '01001-000', logradouro: 'Praça da Sé', complemento: '', bairro: 'Sé',
-    localidade: 'São Paulo', uf: 'SP',
-  };
   let component: ProductDetails;
   let fixture: ComponentFixture<ProductDetails>;
   let route: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let cart: { addCartItem: ReturnType<typeof vi.fn> };
-  let cep: { getCep: ReturnType<typeof vi.fn> };
+  let shipping: { quote: ReturnType<typeof vi.fn> };
 
   function navigateTo(id: string): void {
     route.next(convertToParamMap({ id }));
@@ -35,19 +32,41 @@ describe('ProductDetails', () => {
     return match!;
   }
 
+
+  function createShippingQuote(quantity: number, postalCode: string): ShippingQuote {
+    return {
+      productId: shippingProductId, quantity,
+      destinationPostalCode: postalCode,
+      destinationLabel: 'S\u00e3o Paulo/SP',
+      originPostalCode: '20211060',
+      simulated: true, packageEstimated: true,
+      options: [
+        { id: 'economic', carrier: 'Transportadora de teste', service: 'Entrega econ\u00f4mica',
+          price: 12.5 * quantity, deliveryDays: { min: 4, max: 7 } },
+        { id: 'express', carrier: 'Transportadora de teste', service: 'Entrega expressa',
+          price: 19.9 * quantity, deliveryDays: { min: 1, max: 3 } },
+      ],
+    };
+  }
+
+  function useApiProductIdForShipping(): void {
+    if (!component.product) throw new Error('Produto de teste não carregado.');
+    component.product = { ...component.product, id: shippingProductId };
+  }
+
   beforeEach(async () => {
     localStorage.removeItem(`agroagrega-product-questions:${productId}`);
     localStorage.removeItem(`agroagrega-product-questions:${referenceId}`);
     route = new BehaviorSubject(convertToParamMap({ id: productId }));
     cart = { addCartItem: vi.fn() };
-    cep = { getCep: vi.fn().mockReturnValue(of(address)) };
+    shipping = { quote: vi.fn().mockImplementation((_product: unknown, quantity: number, postalCode: string) => of(createShippingQuote(quantity, postalCode))) };
     await TestBed.configureTestingModule({
       imports: [ProductDetails],
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: route } },
         { provide: Cart, useValue: cart },
-        { provide: CepService, useValue: cep },
+        { provide: ShippingService, useValue: shipping },
       ],
     }).compileComponents();
     const productService = TestBed.inject(ProductService);
@@ -233,7 +252,7 @@ describe('ProductDetails', () => {
   it('rejeita CEP incompleto sem consultar a rede', () => {
     component.shippingCep = '123';
     component.calculateShipping();
-    expect(cep.getCep).not.toHaveBeenCalled();
+    expect(shipping.quote).not.toHaveBeenCalled();
     expect(component.shippingError).toContain('8 dígitos');
     expect(component.shippingLoading).toBe(false);
     expect(component.shippingResult).toBeNull();
@@ -241,8 +260,9 @@ describe('ProductDetails', () => {
 
   it('consulta um CEP válido com o serviço simulado e mostra a entrega', () => {
     component.shippingCep = '01001-000';
+    useApiProductIdForShipping();
     component.calculateShipping();
-    expect(cep.getCep).toHaveBeenCalledWith('01001000');
+    expect(shipping.quote).toHaveBeenCalledWith(component.product, 1, '01001000');
     expect(component.shippingResult?.destinationLabel).toContain('São Paulo');
     expect(component.shippingResult?.simulated).toBe(true);
     expect(component.shippingResult?.originPostalCode).toBe('20211060');
@@ -253,39 +273,42 @@ describe('ProductDetails', () => {
   });
 
   it('informa CEP inexistente e falha de consulta sem deixar carregamento ativo', () => {
-    cep.getCep.mockReturnValue(of({ erro: true }));
+    shipping.quote.mockReturnValue(throwError(() => new Error('Produto n\u00e3o encontrado ou indispon\u00edvel para entrega.')));
     component.shippingCep = '99999999';
+    useApiProductIdForShipping();
     component.calculateShipping();
     expect(component.shippingError).toContain('não encontrado');
     expect(component.shippingResult).toBeNull();
-    cep.getCep.mockReturnValue(throwError(() => new Error('offline')));
+    shipping.quote.mockReturnValue(throwError(() => new Error('N\u00e3o foi poss\u00edvel consultar o frete.')));
     component.calculateShipping();
     expect(component.shippingError).toContain('Não foi possível');
     expect(component.shippingLoading).toBe(false);
   });
 
   it('ignora uma consulta de CEP que terminou após trocar de produto', () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     navigateTo(referenceId);
-    response.next(address);
+    response.next(createShippingQuote(1, '01001000'));
     response.complete();
     expect(component.shippingResult).toBeNull();
     expect(component.shippingLoading).toBe(false);
   });
 
   it('mostra o resultado assíncrono e libera o botão sem outro clique na tela', async () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.openModal('shipping');
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     await fixture.whenStable();
     expect(button('Consultando...').disabled).toBe(true);
 
-    response.next(address);
+    response.next(createShippingQuote(1, '01001000'));
     response.complete();
     await fixture.whenStable();
 
@@ -298,10 +321,11 @@ describe('ProductDetails', () => {
   });
 
   it('mostra erro assíncrono e permite tentar novamente', async () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.openModal('shipping');
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     await fixture.whenStable();
     response.error(new Error('Não foi possível consultar o CEP.'));
@@ -311,17 +335,18 @@ describe('ProductDetails', () => {
   });
 
   it('cancela a consulta e limpa valores ao editar o CEP', async () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.openModal('shipping');
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     await fixture.whenStable();
     const input = fixture.nativeElement.querySelector('input[name="cep"]') as HTMLInputElement;
     input.value = '20211060';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await fixture.whenStable();
-    response.next(address);
+    response.next(createShippingQuote(1, '01001000'));
     expect(component.shippingResult).toBeNull();
     expect(component.shippingLoading).toBe(false);
     expect(response.observed).toBe(false);
@@ -329,6 +354,7 @@ describe('ProductDetails', () => {
 
   it('recalcula pela quantidade atual sem manter uma cotação antiga', () => {
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     const firstPrice = component.shippingResult!.options[0].price;
     component.increaseQuantity();
