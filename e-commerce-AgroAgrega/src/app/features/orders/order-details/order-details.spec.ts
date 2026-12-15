@@ -166,6 +166,26 @@ describe('OrderDetails', () => {
     expect(cancelApiOrder).not.toHaveBeenCalled();
   });
 
+  it('não permite cancelar um pedido confirmado', () => {
+    const confirmedOrder = makeOrder({
+      id: routeId,
+      status: OrderStatus.Confirmed,
+    });
+
+    getApiOrder.mockReturnValue(of(confirmedOrder));
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(OrderDetails);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    expect(component.canCancel()).toBe(false);
+
+    component.cancelOrder(routeId);
+
+    expect(cancelApiOrder).not.toHaveBeenCalled();
+  });
+
   it('informa quando a consulta remota falha', () => {
     getApiOrder.mockReturnValue(
       throwError(() => new Error('Falha de conexão')),

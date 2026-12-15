@@ -44,7 +44,7 @@ export class OrderDetails {
   readonly canCancel = computed(() => {
     const status = this.order()?.status;
 
-    return status === OrderStatus.Pending || status === OrderStatus.Confirmed;
+    return status === OrderStatus.Pending;
   });
 
   constructor() {
