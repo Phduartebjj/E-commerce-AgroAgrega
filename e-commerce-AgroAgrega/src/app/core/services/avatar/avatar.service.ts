@@ -1,7 +1,11 @@
 import { isPlatformBrowser } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { computed, effect, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 
 import { Auth } from '@core/services/auth/auth.service';
+import type { ApiSuccessResponse } from '@core/models/api-response.model';
+import { environment } from '../../../../environments/environment';
 
 export interface AvatarOption {
   id: string;
@@ -26,15 +30,20 @@ const AVATAR_OPTIONS = [
 
 export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id'];
 
+type AvatarProfile = { avatarPreset: string; avatarPhoto?: string };
+type ProfileResponse = ApiSuccessResponse<AvatarProfile>;
+
 @Injectable({ providedIn: 'root' })
 export class AvatarService {
   private readonly auth = inject(Auth);
+  private readonly http = inject(HttpClient);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly browser = isPlatformBrowser(this.platformId);
   private readonly defaultAvatar: AvatarId = 'farmer';
   private readonly selectedId = signal<AvatarId>(this.defaultAvatar);
   private readonly photo = signal<string | null>(null);
   private selectionVersion = 0;
+  private readonly apiUrl = environment.apiUrl.replace(/\/+$/, '');
 
   readonly options = AVATAR_OPTIONS;
   readonly customPhoto = this.photo.asReadonly();
@@ -44,11 +53,20 @@ export class AvatarService {
   );
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const userId = this.auth.currentUserId();
-      this.selectionVersion++;
-      this.selectedId.set(this.readAvatar(userId));
-      this.photo.set(this.readPhoto(userId));
+      const version = ++this.selectionVersion;
+      this.selectedId.set(this.defaultAvatar);
+      this.photo.set(null);
+      if (!userId || !this.browser) return;
+
+      const request = this.http.get<ProfileResponse>(`${this.apiUrl}/auth/me`).subscribe({
+        next: ({ data }) => {
+          if (version === this.selectionVersion) this.applyProfile(data);
+        },
+        error: () => console.warn('Não foi possível carregar o avatar.'),
+      });
+      onCleanup(() => request.unsubscribe());
     });
   }
 
@@ -56,19 +74,12 @@ export class AvatarService {
     return !this.photo() && this.selectedId() === avatarId;
   }
 
-  selectAvatar(avatarId: AvatarId): void {
+  async selectAvatar(avatarId: AvatarId): Promise<void> {
     if (!this.options.some((avatar) => avatar.id === avatarId)) {
       return;
     }
 
-    const userId = this.auth.currentUserId() || this.auth.getId();
-    if (this.browser && userId) {
-      localStorage.setItem(this.storageKey(userId), avatarId);
-      localStorage.removeItem(this.photoStorageKey(userId));
-    }
-    this.selectionVersion++;
-    this.selectedId.set(avatarId);
-    this.photo.set(null);
+    await this.save(avatarId);
   }
 
   async selectPhoto(file: File): Promise<void> {
@@ -78,26 +89,31 @@ export class AvatarService {
     if (file.size > 10 * 1024 * 1024) {
       throw new Error('A imagem deve ter no máximo 10 MB.');
     }
-    const userId = this.auth.currentUserId() || this.auth.getId();
+    return this.save(file);
+  }
+
+  private async save(selection: AvatarId | File): Promise<void> {
+    const userId = this.auth.currentUserId();
     if (!this.browser || !userId) {
-      throw new Error('Entre na sua conta para escolher uma foto.');
+      throw new Error('Entre na sua conta para escolher um avatar.');
     }
     const version = ++this.selectionVersion;
-    const photo = await this.preparePhoto(file);
-    if (
-      version !== this.selectionVersion ||
-      userId !== (this.auth.currentUserId() || this.auth.getId())
-    ) {
-      return;
-    }
+    const isCurrent = () =>
+      version === this.selectionVersion && userId === this.auth.currentUserId();
+    const body =
+      typeof selection === 'string'
+        ? { avatarPreset: selection }
+        : { avatarPhoto: await this.preparePhoto(selection) };
+    if (!isCurrent()) return;
+
     try {
-      localStorage.setItem(this.photoStorageKey(userId), photo);
-    } catch {
-      throw new Error(
-        'Não foi possível salvar a foto neste dispositivo. Libere espaço e tente novamente.',
+      const { data } = await firstValueFrom(
+        this.http.patch<ProfileResponse>(`${this.apiUrl}/users/me`, body),
       );
+      if (isCurrent()) this.applyProfile(data);
+    } catch {
+      throw new Error('Não foi possível salvar a imagem do perfil. Tente novamente.');
     }
-    this.photo.set(photo);
   }
 
   private async preparePhoto(file: File): Promise<string> {
@@ -135,36 +151,9 @@ export class AvatarService {
     }
   }
 
-  private readPhoto(userId: string | null): string | null {
-    if (!this.browser || !userId) return null;
-    try {
-      const photo = localStorage.getItem(this.photoStorageKey(userId));
-      return photo?.startsWith('data:image/jpeg;base64,') ? photo : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private readAvatar(userId: string | null): AvatarId {
-    if (!this.browser || !userId) {
-      return this.defaultAvatar;
-    }
-
-    try {
-      const storedAvatar = localStorage.getItem(this.storageKey(userId)) as AvatarId | null;
-      return storedAvatar && this.options.some((avatar) => avatar.id === storedAvatar)
-        ? storedAvatar
-        : this.defaultAvatar;
-    } catch {
-      return this.defaultAvatar;
-    }
-  }
-
-  private storageKey(userId: string): string {
-    return `agroagrega-avatar-${userId}`;
-  }
-
-  private photoStorageKey(userId: string): string {
-    return `agroagrega-avatar-photo-${userId}`;
+  private applyProfile({ avatarPreset, avatarPhoto }: AvatarProfile): void {
+    const preset = this.options.find((option) => option.id === avatarPreset);
+    this.selectedId.set(preset?.id ?? this.defaultAvatar);
+    this.photo.set(avatarPhoto?.startsWith('data:image/jpeg;base64,') ? avatarPhoto : null);
   }
 }

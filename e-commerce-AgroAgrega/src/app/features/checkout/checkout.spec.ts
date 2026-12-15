@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Cart } from '@core/services/cart/cart.service';
@@ -33,6 +35,8 @@ describe('Checkout', () => {
       imports: [CheckoutComponent],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         { provide: PaymentApiService, useValue: paymentApi },
       ],
     }).compileComponents();
