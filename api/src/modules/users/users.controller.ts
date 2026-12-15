@@ -10,8 +10,8 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '@common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
-import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import { JwtAuthGuard } from '@common/guards/jwt-auth.guard.js';
+import { ZodValidationPipe } from '@common/pipes/zod-validation.pipe.js';
 import { productIdParamSchema } from '../products/dto/list-products.dto.js';
 import {
   createAddressSchema,
@@ -19,6 +19,10 @@ import {
   type CreateAddressDto,
   type UpdateAddressDto,
 } from './dto/address.dto.js';
+import {
+  updateMyProfileSchema,
+  type UpdateMyProfileDto,
+} from './dto/update-my-profile.dto.js';
 import { UsersService } from './users.service.js';
 
 const productIdPipe = new ZodValidationPipe(productIdParamSchema);
@@ -27,6 +31,14 @@ const productIdPipe = new ZodValidationPipe(productIdParamSchema);
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  @Patch()
+  updateMyProfile(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ZodValidationPipe(updateMyProfileSchema)) dto: UpdateMyProfileDto,
+  ) {
+    return this.usersService.updateMyProfile(user.sub, dto);
+  }
 
   @Get('favorites')
   listFavorites(@CurrentUser() user: JwtPayload) {
