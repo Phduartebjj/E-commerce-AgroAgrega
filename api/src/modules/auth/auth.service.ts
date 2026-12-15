@@ -259,7 +259,7 @@ export class AuthService {
   async me(userId: string) {
     const user = await this.userModel
       .findById(userId)
-      .select('-passwordHash -avatarPhoto')
+      .select('-passwordHash +avatarPhoto')
       .lean()
       .exec();
 

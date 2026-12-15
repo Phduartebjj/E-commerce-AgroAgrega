@@ -26,6 +26,9 @@ export class Question {
 
   @Prop({ type: AnswerSchema })
   answer?: Answer;
+
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export const QuestionSchema = SchemaFactory.createForClass(Question);

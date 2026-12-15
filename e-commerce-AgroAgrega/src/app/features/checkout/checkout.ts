@@ -1,7 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { ChangeDetectorRef, Component, DestroyRef, ElementRef, inject, PLATFORM_ID, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import { finalize, map, of, switchMap, tap } from 'rxjs';
 import { Router, RouterLink } from '@angular/router';
 
 import { Cart } from '../../core/services/cart/cart.service';
@@ -18,6 +18,7 @@ import {
 
 import { OrderService } from '@core/services/order/order.service';
 import { PaymentApiService } from '@core/services/payment-api.service';
+import type { ApiPaymentMethod } from '@core/services/payment-api.service';
 import { CepService } from '@core/services/cep/cep';
 import { OrderPaymentMethod, OrderStatus } from '@models/order';
 import { AddressModel } from '@models/address.model';
@@ -44,6 +45,7 @@ export class CheckoutComponent {
   readonly demoPayments = !this.paymentApiService.enabled;
   submitting = false;
   checkoutError = '';
+  private pendingPaymentOrderId: string | null = null;
 
   readonly PaymentMethod = OrderPaymentMethod;
   readonly router = inject(Router);
@@ -170,7 +172,7 @@ export class CheckoutComponent {
       validators: [Validators.required],
     }),
 
-    paymentMethod: new FormControl<OrderPaymentMethod | null>(null, {
+    paymentMethod: new FormControl<OrderPaymentMethod | null>(this.demoPayments ? null : OrderPaymentMethod.MercadoPago, {
       validators: [Validators.required],
     }),
 
@@ -299,11 +301,12 @@ export class CheckoutComponent {
     const installments = this.checkoutForm.controls.installments;
 
     const isCreditCard =
-      paymentMethod === OrderPaymentMethod.CreditCard;
+      this.demoPayments && paymentMethod === OrderPaymentMethod.CreditCard;
 
     const isCard =
-      paymentMethod === OrderPaymentMethod.CreditCard ||
-      paymentMethod === OrderPaymentMethod.DebitCard;
+      this.demoPayments &&
+      (paymentMethod === OrderPaymentMethod.CreditCard ||
+        paymentMethod === OrderPaymentMethod.DebitCard);
 
     if (isCard) {
       cardFields.forEach((control) => {
@@ -328,14 +331,18 @@ export class CheckoutComponent {
 
     installments.updateValueAndValidity();
 
-    if (paymentMethod === OrderPaymentMethod.Pix) {
+    if (this.demoPayments && paymentMethod === OrderPaymentMethod.Pix) {
       this.generatePixCode();
-    } else if (paymentMethod === OrderPaymentMethod.Boleto) {
+    } else if (this.demoPayments && paymentMethod === OrderPaymentMethod.Boleto) {
       this.generateBoletoCode();
     }
   }
 
   regeneratePaymentCode(): void {
+    if (!this.demoPayments) {
+      return;
+    }
+
     const paymentMethod =
       this.checkoutForm.controls.paymentMethod.value;
 
@@ -510,32 +517,57 @@ export class CheckoutComponent {
       this.auth.getName() ||
       'Cliente';
 
-    if (paymentMethod === OrderPaymentMethod.CreditCard && !this.demoPayments) {
+    if (!this.demoPayments) {
+      const selectedItems = this.checkoutItems();
+      const couponCode = this.cart.coupon()?.code;
+      const paymentMethodApi: ApiPaymentMethod = 'MERCADO_PAGO';
+      const orderRequest = this.pendingPaymentOrderId
+        ? of(this.pendingPaymentOrderId)
+        : this.paymentApiService
+            .createOrder({
+              items: selectedItems.map((item) => ({
+                productId: item.product.id,
+                quantity: item.quantity,
+              })),
+              shippingAddress: {
+                fullName: address.fullName,
+                cep: address.cep,
+                address: address.address,
+                number: address.number,
+                neighborhood: address.neighborhood,
+                city: address.city,
+                state: address.state,
+                ...(address.complement
+                  ? { complement: address.complement }
+                  : {}),
+              },
+              ...(couponCode ? { couponCode } : {}),
+              paymentMethod: paymentMethodApi,
+            })
+            .pipe(
+              map((order) => order._id),
+              tap((orderId) => {
+                this.pendingPaymentOrderId = orderId;
+              }),
+            );
+
       this.submitting = true;
-      this.paymentApiService
-        .criarPedidoTeste(this.totalValue)
+      orderRequest
+        .pipe(
+          switchMap((orderId) =>
+            this.paymentApiService.createPreference(orderId),
+          ),
+        )
         .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
           this.submitting = false;
           this.changeDetector.markForCheck();
         }))
         .subscribe({
           next: (payment) => {
-            this.orderService.createOrder(
-              this.cart.selectedCartItems(),
-              customerName,
-              this.cart.selectedSubtotal(),
-              this.discountTotalValue,
-              0,
-              paymentMethod,
-              address,
-              OrderStatus.Pending,
-              payment.id,
-            );
-
+            window.location.href = payment.init_point;
+            this.pendingPaymentOrderId = null;
             this.cart.removeCoupon();
             this.cart.removeSelectedItems();
-
-            window.location.href = payment.checkoutUrl;
           },
 
           error: (error) => {

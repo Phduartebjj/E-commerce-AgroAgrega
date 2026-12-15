@@ -135,9 +135,10 @@ O carrinho guarda só produto e quantidade. O preço é sempre lido do produto n
   totalCents: number,
   couponCode?: string,
   shippingAddress: { ...cópia do endereço },
-  paymentMethod: 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'DEBIT_CARD',
+  paymentMethod: 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'MERCADO_PAGO', // Checkout Pro; o comprador escolhe o meio no Mercado Pago
   status: 'PENDING' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED',
-  mercadoPagoPaymentId?: string,
+  mercadoPagoPreferenceId?: string,  // ID da preference do Checkout Pro, não de pagamento aprovado
+  mercadoPagoPreferenceRequestId?: string, // chave de idempotência para recuperação segura
 }
 ```
 
