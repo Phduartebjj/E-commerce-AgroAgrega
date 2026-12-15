@@ -4,8 +4,10 @@ import { AdminComponent } from './admin';
 import { ProductService } from '@core/services/product/product.service';
 import { AuthAdminService } from '@core/services/auth/auth-admin.service';
 import { vi } from 'vitest';
+import { of } from 'rxjs';
 
-// Verifica a criação da área administrativa e a alteração de senha.
+// Verifica a criação da área administrativa, a alteração de senha e as
+// operações CRUD de produtos via API (somente administrador).
 describe('AdminComponent', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -42,24 +44,46 @@ describe('AdminComponent', () => {
     expect(TestBed.inject(AuthAdminService).LoginAdmin('admin', 'admin')).toBe(false);
   });
 
-  it('adiciona, edita e exclui produtos de verdade e salva no armazenamento', () => {
-    const component = TestBed.createComponent(AdminComponent).componentInstance;
-    const catalog = TestBed.inject(ProductService);
-    const count = catalog.getProducts()().length;
+  it('cria, edita e exclui produtos via API', () => {
+    const fixture = TestBed.createComponent(AdminComponent);
+    const component = fixture.componentInstance;
+    const productService = TestBed.inject(ProductService);
+
+    const createdProduct = {
+      id: 'prod-123',
+      title: 'Produto QA',
+      price: 50,
+      category: 'Insumos' as const,
+      description: '',
+      images: [],
+      rating: 0,
+    };
+
+    vi.spyOn(productService, 'createProductApi').mockReturnValue(of(createdProduct));
+    vi.spyOn(productService, 'updateProductApi').mockReturnValue(
+      of({ ...createdProduct, title: 'Produto editado', price: 75 }),
+    );
+    vi.spyOn(productService, 'deleteProductApi').mockReturnValue(of({ id: 'prod-123' }));
+
+    // Criar
     component.productName.set('Produto QA');
     component.productPrice.set(50);
     component.addProduct();
-    expect(catalog.getProducts()()).toHaveLength(count + 1);
-    const added = catalog.getProducts()().find((product) => product.title === 'Produto QA')!;
-    component.editProduct(added);
+    expect(productService.createProductApi).toHaveBeenCalled();
+
+    // Editar
+    component.editProduct(createdProduct);
     component.productName.set('Produto editado');
     component.productPrice.set(75);
     component.saveProduct();
-    expect(catalog.getBaseProductById(added.id)?.price).toBe(75);
-    expect(localStorage.getItem('agroagrega-catalog-v1')).toContain('Produto editado');
-    component.deleteProduct(added.id);
-    expect(catalog.getProducts()()).toHaveLength(count);
-    expect(localStorage.getItem('agroagrega-catalog-v1')).not.toContain(added.id);
+    expect(productService.updateProductApi).toHaveBeenCalledWith(
+      'prod-123',
+      expect.objectContaining({ title: 'Produto editado', price: 75 }),
+    );
+
+    // Excluir
+    component.deleteProduct('prod-123');
+    expect(productService.deleteProductApi).toHaveBeenCalledWith('prod-123');
   });
 
   it('mantém as preferências de notificações ao reabrir o painel', () => {

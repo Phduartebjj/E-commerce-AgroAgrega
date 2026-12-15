@@ -1,24 +1,34 @@
-import { render, screen } from '@testing-library/angular';
-import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { Register } from './register';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Auth } from '@core/services/auth/auth.service';
+import { AuthApiService } from '@core/services/auth/auth-api.service';
+import { of, throwError } from 'rxjs';
 
 // Verifica a validação, a confirmação de senha e o cadastro de usuários.
 describe('Register', () => {
   let component: Register;
   let fixture: ComponentFixture<Register>
-  const authMock = { register: vi.fn() };
+  const authMock = { setApiSession: vi.fn() };
+  const authApiMock = { register: vi.fn() };
+  const apiUser = {
+    id: 'user-1',
+    name: 'Cliente AgroAgrega',
+    email: 'cliente@example.com',
+    role: 'USER' as const,
+    avatarPreset: 'farmer',
+  };
 
   beforeEach(async () => {
-    authMock.register.mockReset();
+    authMock.setApiSession.mockReset();
+    authApiMock.register.mockReset();
     await TestBed.configureTestingModule({
       imports: [Register],
       providers: [
         provideRouter([{ path: 'login', component: Register }]),
         { provide: Auth, useValue: authMock },
+        { provide: AuthApiService, useValue: authApiMock },
       ],
     }).compileComponents();
 
@@ -44,152 +54,52 @@ describe('Register', () => {
     component.registerForm.setValue({
       name: 'Cliente AgroAgrega',
       email: 'cliente@example.com',
-      password: '123456',
-      passwordConfirmation: '654321',
+      password: '12345678',
+      passwordConfirmation: '87654321',
       terms: true,
     });
     component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
     expect(component.passwordConfirmationError()).toBe('As senhas precisam ser iguais.');
 
-    component.registerForm.controls.passwordConfirmation.setValue('123456');
-    authMock.register.mockReturnValue({ res: false, message: 'Email Já Cadastrado!' });
+    component.registerForm.controls.passwordConfirmation.setValue('12345678');
+    authApiMock.register.mockReturnValue(
+      throwError(() => ({ error: { error: { message: 'E-mail já cadastrado.' } } })),
+    );
     component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
-    expect(component.registerError()).toBe('Email Já Cadastrado!');
+    expect(component.registerError()).toBe('E-mail já cadastrado.');
+    expect(authMock.setApiSession).not.toHaveBeenCalled();
+  });
+
+  it('deve rejeitar senhas com menos de 8 caracteres', () => {
+    component.registerForm.controls.password.setValue('1234567');
+    component.registerForm.controls.passwordConfirmation.setValue('1234567');
+
+    component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
+
+    expect(component.passwordError()).toBe('A senha deve ter pelo menos 8 caracteres.');
+    expect(authApiMock.register).not.toHaveBeenCalled();
   });
 
   it('deve sanitizar e registrar dados válidos', () => {
     component.registerForm.setValue({
       name: '  Cliente AgroAgrega  ',
       email: 'CLIENTE@EXAMPLE.COM',
-      password: ' 123456 ',
-      passwordConfirmation: ' 123456 ',
+      password: ' 12345678 ',
+      passwordConfirmation: ' 12345678 ',
       terms: true,
     });
-    authMock.register.mockReturnValue({ res: true, message: '' });
+    authApiMock.register.mockReturnValue(
+      of({ success: true, data: { accessToken: 'api-access-token', user: apiUser } }),
+    );
 
     component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
 
-    expect(authMock.register).toHaveBeenCalledWith(
+    expect(authApiMock.register).toHaveBeenCalledWith(
       'Cliente AgroAgrega',
       'cliente@example.com',
-      '123456',
+      '12345678',
     );
+    expect(authMock.setApiSession).toHaveBeenCalledWith('api-access-token', apiUser);
     expect(component.submitted()).toBe(true);
   });
 });
-//   const authMock = {
-//     register: vi.fn(),
-//   };
-
-//   const routerMock = {
-//     url: '/register',
-//     navigateByUrl: vi.fn(),
-//   };
-
-//   beforeEach(() => {
-//     vi.clearAllMocks();
-//   });
-
-//   async function setup() {
-//     return render(Register, {
-//       providers: [
-//         {
-//           provide: Auth,
-//           useValue: authMock,
-//         },
-//         {
-//           provide: Router,
-//           useValue: routerMock,
-//         },
-//       ],
-//     });
-//   }
-
-//   it('Deve renderez the registration form', async () => {
-//     await setup();
-
-//     expect(
-//       screen.getByLabelText('Nome completo'),
-//     ).toBeInTheDocument();
-
-//     expect(
-//       screen.getByLabelText('E-mail'),
-//     ).toBeInTheDocument();
-
-//     expect(
-//       screen.getByLabelText('Senha'),
-//     ).toBeInTheDocument();
-
-//     expect(
-//       screen.getByLabelText('Confirme sua senha'),
-//     ).toBeInTheDocument();
-
-//     expect(
-//       screen.getByRole('checkbox'),
-//     ).toBeInTheDocument();
-
-//     expect(
-//       screen.getByRole('button', {
-//         name: /criar minha conta/i,
-//       }),
-//     ).toBeInTheDocument();
-//   });
-
-//   it('should register with valid data', async () => {
-//     const user = userEvent.setup();
-
-//     authMock.register.mockReturnValue({
-//       res: true,
-//       message: '',
-//     });
-
-//     await setup();
-
-//     await user.type(
-//       screen.getByLabelText('Nome completo'),
-//       'João da Silva',
-//     );
-
-//     await user.type(
-//       screen.getByLabelText('E-mail'),
-//       'joao@email.com',
-//     );
-
-//     await user.type(
-//       screen.getByLabelText('Senha'),
-//       '123456',
-//     );
-
-//     await user.type(
-//       screen.getByLabelText('Confirme sua senha'),
-//       '123456',
-//     );
-
-//     await user.click(
-//       screen.getByRole('checkbox'),
-//     );
-
-//     const submitButton = screen.getByRole(
-//       'button',
-//       {
-//         name: /criar minha conta/i,
-//       },
-//     );
-
-//     expect(submitButton).toBeEnabled();
-
-//     await user.click(submitButton);
-
-//     expect(authMock.register).toHaveBeenCalledOnce();
-
-//     expect(authMock.register).toHaveBeenCalledWith(
-//       'João da Silva',
-//       'joao@email.com',
-//       '123456',
-//     );
-
-//     expect(
-//       routerMock.navigateByUrl,
-//     ).toHaveBeenCalledWith('/login');
-//   });
-// });

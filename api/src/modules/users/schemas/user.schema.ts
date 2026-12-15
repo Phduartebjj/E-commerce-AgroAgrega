@@ -65,9 +65,23 @@ export class Preferences {
   @Prop({ type: Boolean, default: true })
   promotionsNotification: boolean;
 }
+@Schema({ _id: false })
+export class PasswordReset {
+  @Prop({
+    type: String,
+    required: true,
+    match: /^[a-f0-9]{64}$/,
+  })
+  tokenHash: string;
+
+  @Prop({ type: Date, required: true })
+  expiresAt: Date;
+}
 
 @Schema({ _id: true })
 export class Address {
+  _id: Types.ObjectId;
+
   @Prop({ type: String, required: true, trim: true })
   fullName: string;
   @Prop({ type: String, required: true, trim: true, match: /^\d{8}$/ })
@@ -97,6 +111,7 @@ export class Address {
 export const AgroPlusSchema = SchemaFactory.createForClass(AgroPlus);
 export const AddressSchema = SchemaFactory.createForClass(Address);
 export const PreferencesSchema = SchemaFactory.createForClass(Preferences);
+export const PasswordResetSchema = SchemaFactory.createForClass(PasswordReset);
 
 @Schema({ timestamps: true })
 export class User {
@@ -125,6 +140,13 @@ export class User {
     sparse: true,
   })
   googleId?: string;
+
+  @Prop({
+    type: PasswordResetSchema,
+    required: false,
+    select: false,
+  })
+  passwordReset?: PasswordReset;
 
   @Prop({ type: String, default: 'USER', enum: USER_ROLES })
   role: UserRole;

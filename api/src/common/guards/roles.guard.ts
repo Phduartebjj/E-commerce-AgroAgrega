@@ -1,8 +1,8 @@
 import {
-    CanActivate,
-    ExecutionContext,
-    ForbiddenException,
-    Injectable,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { UserRole } from '../../modules/users/schemas/user.schema.js';
@@ -11,24 +11,24 @@ import type { AuthenticatedRequest } from '../interfaces/jwt-payload.interface.j
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-    constructor(private readonly reflector: Reflector) { }
+  constructor(private readonly reflector: Reflector) {}
 
-    canActivate(context: ExecutionContext): boolean {
-        const requiredRoles = this.reflector.getAllAndOverride<UserRole[]>(
-            ROLES_KEY,
-            [context.getHandler(), context.getClass()],
-        );
+  canActivate(context: ExecutionContext): boolean {
+    const requiredRoles = this.reflector.getAllAndOverride<UserRole[]>(
+      ROLES_KEY,
+      [context.getHandler(), context.getClass()],
+    );
 
-        if (!requiredRoles || requiredRoles.length === 0) {
-            return true;
-        }
-
-        const { user } = context.switchToHttp().getRequest<AuthenticatedRequest>();
-
-        if (!user || !requiredRoles.includes(user.role)) {
-            throw new ForbiddenException('Acesso restrito.');
-        }
-
-        return true;
+    if (!requiredRoles || requiredRoles.length === 0) {
+      return true;
     }
+
+    const { user } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+
+    if (!user || !requiredRoles.includes(user.role)) {
+      throw new ForbiddenException('Acesso restrito.');
+    }
+
+    return true;
+  }
 }

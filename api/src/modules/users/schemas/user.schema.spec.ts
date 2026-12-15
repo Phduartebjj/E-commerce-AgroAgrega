@@ -301,3 +301,50 @@ describe('Defaults validation', () => {
     expect(doc.agroPlus?.active).toBe(false);
   });
 });
+describe('Password reset validation', () => {
+  it('aceita passwordReset com tokenHash e expiresAt válidos', () => {
+    const expiresAt = new Date('2026-12-12T15:00:00.000Z');
+    const tokenHash = 'a'.repeat(64);
+
+    const doc = new UserModel({
+      name: 'Lorran',
+      email: 'lorran@example.com',
+      passwordReset: {
+        tokenHash,
+        expiresAt,
+      },
+    });
+
+    expect(doc.validateSync()).toBeUndefined();
+    expect(doc.passwordReset?.tokenHash).toBe(tokenHash);
+    expect(doc.passwordReset?.expiresAt).toEqual(expiresAt);
+  });
+
+  it('não seleciona passwordReset automaticamente', () => {
+    expect(UserSchema.path('passwordReset')?.options.select).toBe(false);
+  });
+
+  it('exige tokenHash e expiresAt quando passwordReset é informado', () => {
+    const doc = new UserModel({
+      name: 'Lorran',
+      email: 'lorran@example.com',
+      passwordReset: {},
+    });
+
+    const validationError = doc.validateSync();
+
+    expect(validationError?.errors['passwordReset.tokenHash']).toBeDefined();
+
+    expect(validationError?.errors['passwordReset.expiresAt']).toBeDefined();
+  });
+
+  it('continua aceitando usuários sem passwordReset', () => {
+    const doc = new UserModel({
+      name: 'Lorran',
+      email: 'lorran@example.com',
+    });
+
+    expect(doc.validateSync()).toBeUndefined();
+    expect(doc.passwordReset).toBeUndefined();
+  });
+});

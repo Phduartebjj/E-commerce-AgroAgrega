@@ -117,10 +117,14 @@ Prefixo `/api/v1` omitido. 🔒 = exige login · 👑 = exige `ADMIN`.
 | Método | Rota | Observação |
 | :--- | :--- | :--- |
 | PATCH | `/users/me` 🔒 | `{ name?, avatar? (até 200 KB), preferences? }` |
-| GET / POST | `/users/me/addresses` 🔒 | até 5 endereços; CEP validado |
-| PATCH / DELETE | `/users/me/addresses/:addressId` 🔒 | |
+| GET | `/users/me/addresses` 🔒 | lista os endereços da conta autenticada |
+| POST | `/users/me/addresses` 🔒 | cria endereço; limite de 5 por conta |
+| PATCH | `/users/me/addresses/:addressId` 🔒 | atualiza parcialmente um endereço da conta autenticada |
+| DELETE | `/users/me/addresses/:addressId` 🔒 | remove um endereço da conta autenticada |
 | GET | `/users/me/favorites` 🔒 | |
 | POST / DELETE | `/users/me/favorites/:productId` 🔒 | |
+
+O CEP enviado ao criar ou atualizar endereço aceita 8 dígitos, com ou sem hífen, e é armazenado sem hífen.
 
 ### Cart (T17) - Gustavo Leite
 

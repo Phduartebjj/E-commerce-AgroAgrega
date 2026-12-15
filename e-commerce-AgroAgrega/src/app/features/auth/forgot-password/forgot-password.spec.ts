@@ -1,43 +1,98 @@
-// Este arquivo testa o componente responsável pela recuperação de senha.
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { AuthApiService } from '@core/services/auth/auth-api.service';
 import { ForgotPassword } from './forgot-password';
 
 describe('ForgotPassword', () => {
-  // Representa a instância do componente que será validada pelo teste.
   let component: ForgotPassword;
-
-  // Permite acessar o componente e o ambiente criado pelo Angular durante o teste.
   let fixture: ComponentFixture<ForgotPassword>;
 
-  // Esta preparação é executada antes de cada caso de teste. Ela cria um
-  // ambiente parecido com o da aplicação real, mas isolado e controlado.
+  const authApiMock = {
+    requestPasswordRecovery: vi.fn(),
+  };
+
   beforeEach(async () => {
-    // Registra o componente que será testado e disponibiliza um roteador
-    // vazio para que qualquer dependência de navegação seja resolvida.
+    authApiMock.requestPasswordRecovery.mockReset();
+
+    authApiMock.requestPasswordRecovery.mockReturnValue(
+      of({
+        success: true,
+        data: {
+          message: 'Solicitação processada.',
+        },
+      }),
+    );
+
     await TestBed.configureTestingModule({
       imports: [ForgotPassword],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([]),
+        {
+          provide: AuthApiService,
+          useValue: authApiMock,
+        },
+      ],
     }).compileComponents();
 
-    // Compila o componente e cria sua estrutura de teste. Se a configuração
-    // estiver incorreta, o Angular apresentará um erro nesta etapa.
     fixture = TestBed.createComponent(ForgotPassword);
-
-    // Obtém a instância da classe para que suas propriedades e seu estado
-    // possam ser acessados durante os testes.
     component = fixture.componentInstance;
 
-    // Aguarda o término das operações assíncronas de inicialização antes
-    // de verificar o resultado, evitando uma validação prematura.
     await fixture.whenStable();
   });
 
-  // Verifica o requisito mais básico: o componente deve existir após ser
-  // configurado e criado pelo Angular. O teste falha se a criação gerar erro
-  // ou se a instância não for encontrada.
-  it('should create', () => {
+  it('deve criar o componente', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('deve normalizar o email e solicitar recuperação pela API', () => {
+    const event = {
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent;
+
+    component.forgotPasswordForm.controls.email.setValue(' CLIENTE @Example.com ');
+
+    component.onSubmit(event);
+
+    expect(event.preventDefault).toHaveBeenCalled();
+
+    expect(authApiMock.requestPasswordRecovery).toHaveBeenCalledWith('cliente@example.com');
+
+    expect(component.email).toBe('cliente@example.com');
+    expect(component.submitted()).toBe(true);
+  });
+
+  it('deve rejeitar email inválido sem chamar a API', () => {
+    const event = {
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent;
+
+    component.forgotPasswordForm.controls.email.setValue('email-invalido');
+
+    component.onSubmit(event);
+
+    expect(component.emailError()).toBe('Informe um e-mail válido.');
+    expect(authApiMock.requestPasswordRecovery).not.toHaveBeenCalled();
+    expect(component.submitted()).toBe(false);
+  });
+
+  it('não deve confirmar a solicitação quando a API falhar', () => {
+    authApiMock.requestPasswordRecovery.mockReturnValue(
+      throwError(() => new Error('API indisponível')),
+    );
+
+    const event = {
+      preventDefault: vi.fn(),
+    } as unknown as SubmitEvent;
+
+    component.forgotPasswordForm.controls.email.setValue('cliente@example.com');
+
+    component.onSubmit(event);
+
+    expect(authApiMock.requestPasswordRecovery).toHaveBeenCalledWith('cliente@example.com');
+
+    expect(component.submitted()).toBe(false);
   });
 });

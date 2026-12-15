@@ -2,7 +2,8 @@ import { Component, inject, signal } from '@angular/core';
 
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
+import { AuthApiService } from '@core/services/auth/auth-api.service';
 
 @Component({
   selector: 'app-forgot-password',
@@ -12,7 +13,10 @@ import { Router, RouterLink } from '@angular/router';
 })
 export class ForgotPassword {
   private readonly fb = inject(FormBuilder);
-  private readonly router = inject(Router);
+  private readonly authApi = inject(AuthApiService);
+
+  readonly submitting = signal(false);
+  readonly requestError = signal('');
 
   readonly submitted = signal(false);
   readonly emailError = signal('');
@@ -29,6 +33,9 @@ export class ForgotPassword {
     event.preventDefault();
 
     this.emailError.set('');
+    this.requestError.set('');
+
+    if (this.submitting()) return;
 
     const email = this.sanitizeEmail(this.email);
 
@@ -36,27 +43,31 @@ export class ForgotPassword {
 
     if (!email) {
       this.emailError.set('Informe seu e-mail.');
-
       return;
     }
 
     if (!this.isValidEmail(email)) {
       this.emailError.set('Informe um e-mail válido.');
-
       return;
     }
 
-    this.submitted.set(true);
+    this.submitting.set(true);
 
-    this.router.navigate(['/reset-password'], {
-      queryParams: {
-        email,
+    this.authApi.requestPasswordRecovery(email).subscribe({
+      next: () => {
+        this.submitting.set(false);
+        this.submitted.set(true);
+      },
+
+      error: () => {
+        this.submitting.set(false);
+        this.requestError.set('Não foi possível processar sua solicitação agora. Tente novamente.');
       },
     });
   }
-
   onEmailInput(): void {
     this.emailError.set('');
+    this.requestError.set('');
   }
 
   private sanitizeEmail(value: string): string {
