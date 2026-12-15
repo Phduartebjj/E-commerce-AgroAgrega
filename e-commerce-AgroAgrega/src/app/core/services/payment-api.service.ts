@@ -3,6 +3,7 @@ import { inject, Injectable, InjectionToken } from '@angular/core';
 import { map, Observable, throwError, timeout } from 'rxjs';
 import type { ApiSuccessResponse } from '@core/models/api-response.model';
 import type { AddressModel } from '@models/address.model';
+import type { ShippingOptionId } from '@models/shipping';
 import { environment } from '../../../environments/environment';
 
 export const PAYMENT_API_URL = new InjectionToken<string>('PAYMENT_API_URL', {
@@ -20,6 +21,7 @@ export type ApiPaymentMethod = 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'DEBIT_CARD' |
 export interface CreateOrderApiRequest {
   items: Array<{ productId: string; quantity: number }>;
   shippingAddress: Omit<AddressModel, 'id'>;
+  shippingOption: ShippingOptionId;
   couponCode?: string;
   paymentMethod: ApiPaymentMethod;
 }

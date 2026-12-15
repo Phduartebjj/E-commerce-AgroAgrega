@@ -213,31 +213,60 @@
             <div class="delivery-icon" aria-hidden="true">📦</div>
             <div>
               <h3>Forma de entrega</h3>
-              <p>Escolha a melhor opção para você.</p>
+              <p>As opções são calculadas conforme o CEP e os produtos selecionados.</p>
             </div>
           </div>
 
-          <div class="delivery-option">
-            <div class="delivery-option-main">
-              <label class="delivery-radio">
-                <input
-                  type="radio"
-                  name="deliveryMethod"
-                  value="standard"
-                  formControlName="deliveryMethod"
-                  checked
-                />
-                <span class="radio-mark" aria-hidden="true"></span>
-              </label>
+          @if (shippingLoading()) {
+            <p class="shipping-feedback" role="status">
+              Calculando opções de frete...
+            </p>
+          }
 
-              <div class="delivery-text">
-                <span class="delivery-name">Entrega padrão</span>
-                <small>{{ deliveryEstimate }}</small>
+          @if (shippingError()) {
+            <p class="shipping-feedback shipping-feedback--error" role="alert">
+              {{ shippingError() }}
+            </p>
+          }
+
+          @if (!shippingLoading() && !shippingError() && shippingOptions().length === 0) {
+            <p class="shipping-feedback">
+              Informe um CEP válido para consultar as opções de entrega.
+            </p>
+          }
+
+          @for (option of shippingOptions(); track option.id) {
+            <div
+              class="delivery-option"
+              [class.selected]="selectedShippingOptionId() === option.id"
+            >
+              <div class="delivery-option-main">
+                <label class="delivery-radio">
+                  <input
+                    type="radio"
+                    name="shippingOption"
+                    [value]="option.id"
+                    [checked]="selectedShippingOptionId() === option.id"
+                    [disabled]="shippingLoading() || submitting"
+                    (change)="selectShippingOption(option.id)"
+                    [attr.aria-label]="option.service"
+                  />
+                  <span class="radio-mark" aria-hidden="true"></span>
+                </label>
+
+                <div class="delivery-text">
+                  <span class="delivery-name">{{ option.service }}</span>
+                  <small>
+                    {{ option.carrier }} · {{ getShippingEstimate(option) }}
+                  </small>
+                </div>
               </div>
-            </div>
 
-            <span class="delivery-price">Grátis</span>
-          </div>
+              <span class="delivery-price">
+                {{ option.price | precoFormatado }}
+              </span>
+            </div>
+          }
         </div>
 
         <div class="payment-section">
@@ -602,7 +631,15 @@
 
         <div class="summary-item">
           <span>Frete</span>
-          <span class="value free">Grátis</span>
+          <span class="value">
+            @if (selectedShippingOption(); as shipping) {
+              {{ shipping.price | precoFormatado }}
+            } @else if (shippingLoading()) {
+              Calculando...
+            } @else {
+              Aguardando cotação
+            }
+          </span>
         </div>
 
         <div class="summary-item">
@@ -630,7 +667,19 @@
 
       <div>
         @if (checkoutError) { <p class="payment-error" role="alert">{{ checkoutError }}</p> }
-        <button (click)="finishOrder()" class="btn-finish" type="button" [disabled]="submitting || !checkoutItems().length">{{ submitting ? 'Processando...' : 'Finalizar Compra' }}</button>
+        <button
+          (click)="finishOrder()"
+          class="btn-finish"
+          type="button"
+          [disabled]="
+            submitting ||
+            shippingLoading() ||
+            !selectedShippingOption() ||
+            !checkoutItems().length
+          "
+        >
+          {{ submitting ? 'Processando...' : 'Finalizar Compra' }}
+        </button>
       </div>
       <div class="support-section">
         <span class="icon-chat">
