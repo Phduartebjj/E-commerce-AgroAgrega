@@ -1,14 +1,20 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import { TestBed } from '@angular/core/testing';
 
 import { Auth } from '@core/services/auth/auth.service';
+import { environment } from '../../../../environments/environment';
 import { AvatarService } from './avatar.service';
 
+// Verifica o avatar padrão e a persistência do avatar escolhido.
 describe('AvatarService', () => {
   let http: HttpTestingController;
+  const apiUrl = environment.apiUrl.replace(/\/+$/, '');
+  const getProfile = { method: 'GET', url: `${apiUrl}/auth/me` };
+  const updateProfile = { method: 'PATCH', url: `${apiUrl}/users/me` };
+  const photo = 'data:image/jpeg;base64,/9j/';
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -19,7 +25,6 @@ describe('AvatarService', () => {
           provide: Auth,
           useValue: {
             currentUserId: signal<string | null>('user-1'),
-            getId: () => 'user-1',
           },
         },
       ],
@@ -29,73 +34,83 @@ describe('AvatarService', () => {
 
   afterEach(() => http.verify());
 
-  const createService = (data: { avatarPreset: string; avatarPhoto?: string } = { avatarPreset: 'farmer' }) => {
-    const service = TestBed.inject(AvatarService);
-    TestBed.tick();
-    const request = http.expectOne((item) => item.url.endsWith('/users/me/avatar'));
-    expect(request.request.method).toBe('GET');
-    request.flush({ success: true, data });
-    return service;
-  };
+  function loadProfile(avatarPreset: string, avatarPhoto?: string) {
+    http.expectOne(getProfile).flush({ success: true, data: { avatarPreset, avatarPhoto } });
+  }
 
   it('should use the producer avatar by default', () => {
-    const service = createService();
+    TestBed.inject(Auth).currentUserId.set(null);
+    const service = TestBed.inject(AvatarService);
+    TestBed.tick();
+
     expect(service.selectedAvatar().id).toBe('farmer');
   });
 
-  it('should save and expose the selected avatar', () => {
-    const service = createService();
-    service.selectAvatar('sunglasses');
-    const request = http.expectOne((item) => item.url.endsWith('/users/me/avatar'));
-    expect(request.request.method).toBe('PATCH');
-    expect(request.request.body).toEqual({ avatarPreset: 'sunglasses', avatarPhoto: null });
-    request.flush({ success: true, data: { avatarPreset: 'sunglasses' } });
+  it('does not let a late profile response overwrite a saved selection', async () => {
+    const service = TestBed.inject(AvatarService);
+    TestBed.tick();
+
+    const saving = service.selectAvatar('sunglasses');
+    http.expectOne(updateProfile).flush({ success: true, data: { avatarPreset: 'sunglasses' } });
+    await saving;
+    loadProfile('waving');
+
     expect(service.selectedAvatar().id).toBe('sunglasses');
   });
 
   it('should restore a saved mascot selection', () => {
-    const service = createService({ avatarPreset: 'waving' });
+    const service = TestBed.inject(AvatarService);
+    TestBed.tick();
+    loadProfile('waving');
+
     expect(service.selectedAvatar().image).toBe('assets/images/avatars/waving.png');
     expect(service.isSelected('waving')).toBe(true);
   });
 
   it('should fall back to the producer when a saved avatar is no longer available', () => {
-    const service = createService({ avatarPreset: 'waving-full' });
+    const service = TestBed.inject(AvatarService);
+    TestBed.tick();
+    loadProfile('waving-full');
+
     expect(service.selectedAvatar().id).toBe('farmer');
     expect(service.selectedAvatar().image).toBe('assets/images/avatars/farmer.png');
   });
 
-  it('should restore a saved photo and clear it when choosing an avatar', () => {
-    const service = createService({ avatarPreset: 'farmer', avatarPhoto: 'data:image/jpeg;base64,photo' });
-    expect(service.customPhoto()).toBe('data:image/jpeg;base64,photo');
+  it('should restore a saved photo and clear it when choosing an avatar', async () => {
+    const service = TestBed.inject(AvatarService);
+    TestBed.tick();
+    loadProfile('farmer', photo);
+    expect(service.customPhoto()).toBe(photo);
     expect(service.isSelected('farmer')).toBe(false);
-    service.selectAvatar('sunglasses');
-    http.expectOne((item) => item.url.endsWith('/users/me/avatar')).flush({
-      success: true,
-      data: { avatarPreset: 'sunglasses' },
-    });
+    const saving = service.selectAvatar('sunglasses');
+    const request = http.expectOne(updateProfile);
+    expect(request.request.body).toEqual({ avatarPreset: 'sunglasses' });
+    request.flush({ success: true, data: { avatarPreset: 'sunglasses' } });
+    await saving;
     expect(service.customPhoto()).toBeNull();
     expect(service.isSelected('sunglasses')).toBe(true);
   });
 
-  it('should isolate photos by account and clear them from view on logout', () => {
-    const service = createService({ avatarPreset: 'farmer', avatarPhoto: 'data:image/jpeg;base64,one' });
+  it('ignores pending updates from the previous account and clears photos on logout', async () => {
+    const service = TestBed.inject(AvatarService);
     const auth = TestBed.inject(Auth);
-    expect(service.customPhoto()).toBe('data:image/jpeg;base64,one');
+    TestBed.tick();
+    loadProfile('farmer');
+    const saving = service.selectAvatar('waving');
+    const previous = http.expectOne(updateProfile);
     auth.currentUserId.set('user-2');
     TestBed.tick();
-    http.expectOne((item) => item.url.endsWith('/users/me/avatar')).flush({
-      success: true,
-      data: { avatarPreset: 'farmer', avatarPhoto: 'data:image/jpeg;base64,two' },
-    });
-    expect(service.customPhoto()).toBe('data:image/jpeg;base64,two');
+    loadProfile('farmer', photo);
+    previous.flush({ success: true, data: { avatarPreset: 'waving' } });
+    await saving;
+    expect(service.customPhoto()).toBe(photo);
     auth.currentUserId.set(null);
     TestBed.tick();
     expect(service.customPhoto()).toBeNull();
   });
 
   it('should reject unsupported and oversized files before reading them', async () => {
-    const service = createService();
+    const service = TestBed.inject(AvatarService);
     await expect(
       service.selectPhoto(new File(['x'], 'file.svg', { type: 'image/svg+xml' })),
     ).rejects.toThrow('Escolha uma imagem');
@@ -104,16 +119,33 @@ describe('AvatarService', () => {
     await expect(service.selectPhoto(large)).rejects.toThrow('10 MB');
   });
 
-  it('should report an API failure when saving a photo', async () => {
-    const service = createService();
+  async function startUpload() {
+    const service = TestBed.inject(AvatarService);
+    TestBed.tick();
+    loadProfile('waving');
     vi.spyOn(
       service as unknown as { preparePhoto: (file: File) => Promise<string> },
       'preparePhoto',
-    ).mockResolvedValue('data:image/jpeg;base64,test');
+    ).mockResolvedValue(photo);
     const saving = service.selectPhoto(new File(['x'], 'photo.png', { type: 'image/png' }));
     await Promise.resolve();
-    http.expectOne((item) => item.url.endsWith('/users/me/avatar')).error(new ProgressEvent('error'));
+    return { service, saving, request: http.expectOne(updateProfile) };
+  }
+
+  it('sends only the prepared JPEG and displays it after the API confirms the update', async () => {
+    const { service, saving, request } = await startUpload();
+    expect(request.request.body).toEqual({ avatarPhoto: photo });
+    expect(service.customPhoto()).toBeNull();
+    request.flush({ success: true, data: { avatarPreset: 'waving', avatarPhoto: photo } });
+    await saving;
+    expect(service.customPhoto()).toBe(photo);
+  });
+
+  it('should keep the previous selection when photo storage fails', async () => {
+    const { service, saving, request } = await startUpload();
+    request.error(new ProgressEvent('error'));
     await expect(saving).rejects.toThrow('Não foi possível salvar');
+    expect(service.isSelected('waving')).toBe(true);
     expect(service.customPhoto()).toBeNull();
   });
 });

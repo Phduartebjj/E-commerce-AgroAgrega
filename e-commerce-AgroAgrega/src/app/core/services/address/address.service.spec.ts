@@ -1,9 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import { AddressModel } from '@models/address.model';
+import { environment } from '../../../../environments/environment';
 import { AddressService } from './address.service';
 
 // Verifica o salvamento, a leitura e o tratamento de endereços do usuário.
@@ -25,7 +26,8 @@ describe('AddressService', () => {
     expect(service).toBeTruthy();
   });
 
-  it('deve carregar e salvar endereços pela API', () => {
+  it('deve carregar e salvar endereços pela API', async () => {
+    const url = `${environment.apiUrl}/users/me/addresses`;
     const addresses = [{
       id: 'address-1',
       fullName: 'Cliente',
@@ -37,18 +39,15 @@ describe('AddressService', () => {
       state: 'SP',
     }];
 
-    let loaded: AddressModel[] | undefined;
-    service.getAddresses().subscribe((result) => (loaded = result));
-    const getRequest = http.expectOne((request) => request.url.endsWith('/users/me/addresses'));
-    expect(getRequest.request.method).toBe('GET');
-    getRequest.flush({ success: true, data: addresses });
-    expect(loaded).toEqual(addresses);
+    const loaded = firstValueFrom(service.getAddresses());
+    http.expectOne({ method: 'GET', url }).flush({ success: true, data: addresses });
+    expect(await loaded).toEqual(addresses);
 
-    let created: AddressModel | undefined;
-    service.createAddress(addresses[0]).subscribe((result) => (created = result));
-    const postRequest = http.expectOne((request) => request.url.endsWith('/users/me/addresses'));
-    expect(postRequest.request.method).toBe('POST');
-    postRequest.flush({ success: true, data: addresses[0] });
-    expect(created).toEqual(addresses[0]);
+    const { id, ...address } = addresses[0];
+    const created = firstValueFrom(service.createAddress(address));
+    const post = http.expectOne({ method: 'POST', url });
+    expect(post.request.body).toEqual(address);
+    post.flush({ success: true, data: { id, ...address } });
+    expect(await created).toEqual(addresses[0]);
   });
 });

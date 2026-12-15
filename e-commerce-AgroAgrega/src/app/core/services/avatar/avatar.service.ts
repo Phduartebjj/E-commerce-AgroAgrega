@@ -30,6 +30,9 @@ const AVATAR_OPTIONS = [
 
 export type AvatarId = (typeof AVATAR_OPTIONS)[number]['id'];
 
+type AvatarProfile = { avatarPreset: string; avatarPhoto?: string };
+type ProfileResponse = ApiSuccessResponse<AvatarProfile>;
+
 @Injectable({ providedIn: 'root' })
 export class AvatarService {
   private readonly auth = inject(Auth);
@@ -40,7 +43,7 @@ export class AvatarService {
   private readonly selectedId = signal<AvatarId>(this.defaultAvatar);
   private readonly photo = signal<string | null>(null);
   private selectionVersion = 0;
-  private readonly url = `${environment.apiUrl}/users/me/avatar`;
+  private readonly apiUrl = environment.apiUrl.replace(/\/+$/, '');
 
   readonly options = AVATAR_OPTIONS;
   readonly customPhoto = this.photo.asReadonly();
@@ -50,12 +53,20 @@ export class AvatarService {
   );
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const userId = this.auth.currentUserId();
-      this.selectionVersion++;
+      const version = ++this.selectionVersion;
       this.selectedId.set(this.defaultAvatar);
       this.photo.set(null);
-      if (userId) this.load();
+      if (!userId || !this.browser) return;
+
+      const request = this.http.get<ProfileResponse>(`${this.apiUrl}/auth/me`).subscribe({
+        next: ({ data }) => {
+          if (version === this.selectionVersion) this.applyProfile(data);
+        },
+        error: () => console.warn('Não foi possível carregar o avatar.'),
+      });
+      onCleanup(() => request.unsubscribe());
     });
   }
 
@@ -63,22 +74,12 @@ export class AvatarService {
     return !this.photo() && this.selectedId() === avatarId;
   }
 
-  selectAvatar(avatarId: AvatarId): void {
+  async selectAvatar(avatarId: AvatarId): Promise<void> {
     if (!this.options.some((avatar) => avatar.id === avatarId)) {
       return;
     }
 
-    const previous = this.selectedId();
-    const previousPhoto = this.photo();
-    this.selectionVersion++;
-    this.selectedId.set(avatarId);
-    this.photo.set(null);
-    this.http.patch(`${this.url}`, { avatarPreset: avatarId, avatarPhoto: null }).subscribe({
-      error: () => {
-        this.selectedId.set(previous);
-        this.photo.set(previousPhoto);
-      },
-    });
+    await this.save(avatarId);
   }
 
   async selectPhoto(file: File): Promise<void> {
@@ -88,28 +89,31 @@ export class AvatarService {
     if (file.size > 10 * 1024 * 1024) {
       throw new Error('A imagem deve ter no máximo 10 MB.');
     }
-    const userId = this.auth.currentUserId() || this.auth.getId();
+    return this.save(file);
+  }
+
+  private async save(selection: AvatarId | File): Promise<void> {
+    const userId = this.auth.currentUserId();
     if (!this.browser || !userId) {
-      throw new Error('Entre na sua conta para escolher uma foto.');
+      throw new Error('Entre na sua conta para escolher um avatar.');
     }
     const version = ++this.selectionVersion;
-    const photo = await this.preparePhoto(file);
-    if (
-      version !== this.selectionVersion ||
-      userId !== (this.auth.currentUserId() || this.auth.getId())
-    ) {
-      return;
-    }
+    const isCurrent = () =>
+      version === this.selectionVersion && userId === this.auth.currentUserId();
+    const body =
+      typeof selection === 'string'
+        ? { avatarPreset: selection }
+        : { avatarPhoto: await this.preparePhoto(selection) };
+    if (!isCurrent()) return;
+
     try {
-      await firstValueFrom(
-        this.http.patch(`${this.url}`, { avatarPhoto: photo }).pipe(),
+      const { data } = await firstValueFrom(
+        this.http.patch<ProfileResponse>(`${this.apiUrl}/users/me`, body),
       );
+      if (isCurrent()) this.applyProfile(data);
     } catch {
-      throw new Error(
-        'Não foi possível salvar a foto. Tente novamente.',
-      );
+      throw new Error('Não foi possível salvar a imagem do perfil. Tente novamente.');
     }
-    this.photo.set(photo);
   }
 
   private async preparePhoto(file: File): Promise<string> {
@@ -147,11 +151,9 @@ export class AvatarService {
     }
   }
 
-  private load(): void {
-    this.http.get<ApiSuccessResponse<{ avatarPreset: AvatarId; avatarPhoto?: string }>>(this.url)
-      .subscribe(({ data }) => {
-        this.selectedId.set(this.options.some((item) => item.id === data.avatarPreset) ? data.avatarPreset : this.defaultAvatar);
-        this.photo.set(data.avatarPhoto?.startsWith('data:image/jpeg;base64,') ? data.avatarPhoto : null);
-      });
+  private applyProfile({ avatarPreset, avatarPhoto }: AvatarProfile): void {
+    const preset = this.options.find((option) => option.id === avatarPreset);
+    this.selectedId.set(preset?.id ?? this.defaultAvatar);
+    this.photo.set(avatarPhoto?.startsWith('data:image/jpeg;base64,') ? avatarPhoto : null);
   }
 }

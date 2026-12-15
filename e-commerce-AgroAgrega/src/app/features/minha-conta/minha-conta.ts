@@ -94,32 +94,31 @@ export class MinhaConta {
     this.editingProfile = true;
   }
 
-  selectAvatar(avatarId: AvatarId): void {
-    this.photoError.set('');
-    try {
-      this.avatar.selectAvatar(avatarId);
-      this.photoMessage.set('Avatar atualizado!');
-    } catch {
-      this.photoError.set('Não foi possível salvar o avatar neste dispositivo. Tente novamente.');
-    }
+  selectAvatar(avatarId: AvatarId): Promise<void> {
+    return this.saveAvatar(() => this.avatar.selectAvatar(avatarId), 'Avatar atualizado!');
   }
 
   async onPhotoSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file || this.photoLoading()) return;
+    if (!file) return;
+    await this.saveAvatar(() => this.avatar.selectPhoto(file), 'Foto de perfil atualizada!');
+  }
+
+  private async saveAvatar(save: () => Promise<void>, message: string): Promise<void> {
+    if (this.photoLoading()) return;
     this.photoError.set('');
     this.photoMessage.set('');
     this.photoLoading.set(true);
     try {
-      await this.avatar.selectPhoto(file);
-      this.photoMessage.set('Foto de perfil atualizada! Ela fica salva neste dispositivo.');
+      await save();
+      this.photoMessage.set(message);
     } catch (error) {
       this.photoError.set(
         error instanceof Error
           ? error.message
-          : 'Não foi possível carregar a foto. Tente novamente.',
+          : 'Não foi possível atualizar o avatar. Tente novamente.',
       );
     } finally {
       this.photoLoading.set(false);
