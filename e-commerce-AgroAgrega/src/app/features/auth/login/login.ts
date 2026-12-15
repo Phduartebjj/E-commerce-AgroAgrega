@@ -193,7 +193,7 @@ export class Login implements AfterViewInit {
 
         this.loginError.set(
           apiError.error?.error?.message ||
-          'Email ou senha inválidos. Tente novamente. ',
+          'E-mail ou senha inválidos. Tente novamente.',
         );
       }
     });

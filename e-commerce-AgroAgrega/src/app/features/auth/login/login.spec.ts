@@ -163,7 +163,7 @@ describe('Login', () => {
 
     component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
 
-    expect(component.loginError()).toBe('E-mail ou senha inválidos.');
+    expect(component.loginError()).toBe('E-mail ou senha inválidos. Tente novamente.');
   });
 
   it('deve salvar a sessão da API respeitando o "lembrar de mim"', () => {

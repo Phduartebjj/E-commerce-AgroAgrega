@@ -7,6 +7,7 @@ import { ProductDetails } from './product-details';
 import { Cart } from '../../core/services/cart/cart.service';
 import { CepService } from '../../core/services/cep/cep';
 import { ProductService } from '../../core/services/product/product.service';
+import { TokenAuth } from '../../core/services/auth/token.service';
 import { CepModel } from '../../models/cep.model';
 
 describe('ProductDetails', () => {
@@ -70,6 +71,7 @@ describe('ProductDetails', () => {
   afterEach(() => {
     localStorage.removeItem(`agroagrega-product-questions:${productId}`);
     localStorage.removeItem(`agroagrega-product-questions:${referenceId}`);
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -217,7 +219,11 @@ describe('ProductDetails', () => {
   });
 
   it('mantém a pergunta na sessão caso o armazenamento esteja indisponível', () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(() => { throw new Error('Storage unavailable'); }),
+      removeItem: vi.fn(),
+    });
     component.questionText = 'Como instalar?';
     component.submitQuestion();
     expect(component.questions[0].question).toBe('Como instalar?');
@@ -419,6 +425,77 @@ describe('ProductDetails', () => {
     expect(component.displayReviewCount).toBe(previousCount + 1);
     expect(component.reviewText).toBe('');
     expect(component.selectedRating).toBe(0);
+  });
+
+  it('carrega avaliações e perguntas da API e atualiza a nota ao avaliar', () => {
+    const service = TestBed.inject(ProductService);
+    const apiId = '665f00000000000000000001';
+    const apiReview = {
+      id: '665f00000000000000000002',
+      authorName: 'Maria Silva',
+      stars: 4,
+      text: 'Atendeu muito bem ao que eu precisava.',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    vi.spyOn(service, 'getProductDetails').mockReturnValue(of({
+      ...component.product!,
+      id: apiId,
+      rating: 4.5,
+      reviewCount: 2,
+    }));
+    const getReviews = vi.spyOn(service, 'getProductReviews').mockReturnValue(of({
+      items: [apiReview],
+      total: 2,
+      page: 1,
+      limit: 10,
+      ratingDistribution: [{ stars: 4, count: 2 }],
+    }));
+    const getQuestions = vi.spyOn(service, 'getProductQuestions').mockReturnValue(of({
+      items: [{
+        id: '665f00000000000000000003',
+        authorName: 'João Souza',
+        text: 'Esse sensor funciona com energia solar?',
+        createdAt: '2026-12-01T10:00:00.000Z',
+      }],
+      total: 1,
+      page: 1,
+      limit: 10,
+    }));
+    const createdReview = {
+      review: { ...apiReview, stars: 5 },
+      product: { rating: 4.7, reviewCount: 3 },
+    };
+    const createReview = vi.spyOn(service, 'createProductReview').mockReturnValue(of(createdReview));
+    const createQuestion = vi.spyOn(service, 'createProductQuestion').mockReturnValue(of({
+      id: '665f00000000000000000004',
+      authorName: 'Yuri',
+      text: 'Qual é o prazo de garantia?',
+      createdAt: '2026-12-02T10:00:00.000Z',
+    }));
+    vi.spyOn(TestBed.inject(TokenAuth), 'getAccessToken').mockReturnValue('valid-token');
+
+    navigateTo(apiId);
+    expect(getReviews).toHaveBeenCalledWith(apiId);
+    expect(getQuestions).toHaveBeenCalledWith(apiId);
+    expect(component.reviews[0].author).toBe('Maria Silva');
+    expect(component.questions[0].question).toBe('Esse sensor funciona com energia solar?');
+
+    component.selectRating(5);
+    component.reviewText = 'Ficou melhor do que eu esperava.';
+    component.submitReview();
+    expect(createReview).toHaveBeenCalledWith(apiId, {
+      stars: 5,
+      text: 'Ficou melhor do que eu esperava.',
+    });
+    expect(component.reviewAverage).toBe(4.7);
+    expect(component.displayReviewCount).toBe(3);
+
+    component.questionText = 'Qual é o prazo de garantia?';
+    component.submitQuestion();
+    expect(createQuestion).toHaveBeenCalledWith(apiId, {
+      text: 'Qual é o prazo de garantia?',
+    });
+    expect(component.questions[0].question).toBe('Qual é o prazo de garantia?');
   });
 
   it('limpa os controles abertos ao navegar para outro produto', () => {

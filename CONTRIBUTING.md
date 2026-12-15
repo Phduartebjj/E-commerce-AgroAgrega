@@ -109,3 +109,12 @@ Antes de pedir revisão:
 - [ ] Descrição com `Refs #N` ou `Closes #N`
 
 **Revisores:** Igor ou Gustavo Mendonça. É preciso **1 aprovação** para o merge. Quem abriu o PR não aprova o próprio PR.
+
+### Segurança
+- [ ] Toda entrada (body, params, query) passa por um DTO Zod?
+- [ ] Rota que precisa de login tem `JwtAuthGuard`? Rota de admin tem `@Roles('ADMIN')`?
+- [ ] Toda busca por `:id` filtra também pelo dono (`userId`)? Recurso de outra pessoa devolve 404?
+- [ ] A resposta não devolve dado sensível (senha, CPF, e-mail de outros)?
+- [ ] Rota cara ou pública tem `@Throttle`?
+- [ ] Pacote novo está no `package.json`, e não só no lock?
+- [ ] Erros usam código HTTP certo e não expõem detalhes internos (stack, mensagem do banco)?

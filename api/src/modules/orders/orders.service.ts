@@ -175,16 +175,29 @@ export class OrdersService {
 
             subtotalCents += itemSubtotalCents;
 
-            shippingCents += this.shippingCalculator.calculateEconomicShipping(
-              {
-                title: product.title,
-                category: product.category,
-                priceCents: unitPriceCents,
-                originCep: product.originCep,
-              },
-              item.quantity,
-              destination,
+            const shippingOptions =
+              this.shippingCalculator.calculateShippingOptions(
+                {
+                  title: product.title,
+                  category: product.category,
+                  priceCents: unitPriceCents,
+                  originCep: product.originCep,
+                },
+                item.quantity,
+                destination,
+              );
+
+            const selectedShippingOption = shippingOptions.find(
+              (option) => option.id === (dto.shippingOption ?? 'economic'),
             );
+
+            if (!selectedShippingOption) {
+              throw new BadRequestException(
+                'A opção de entrega selecionada não está disponível.',
+              );
+            }
+
+            shippingCents += selectedShippingOption.priceCents;
 
             orderItems.push({
               productId: product._id,
@@ -245,6 +258,7 @@ export class OrdersService {
               {
                 userId: user._id,
                 paymentMethod: dto.paymentMethod as PaymentMethod,
+                shippingOption: dto.shippingOption ?? 'economic',
                 items: orderItems,
                 subtotalCents,
                 discountCents,

@@ -12,8 +12,8 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { CurrentUser } from '@common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
-import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
+import { JwtAuthGuard } from '@common/guards/jwt-auth.guard.js';
+import { ZodValidationPipe } from '@common/pipes/zod-validation.pipe.js';
 import { productIdParamSchema } from '../products/dto/list-products.dto.js';
 import {
   createAddressSchema,
@@ -21,6 +21,10 @@ import {
   type CreateAddressDto,
   type UpdateAddressDto,
 } from './dto/address.dto.js';
+import {
+  updateMyProfileSchema,
+  type UpdateMyProfileDto,
+} from './dto/update-my-profile.dto.js';
 import { UsersService } from './users.service.js';
 
 const productIdPipe = new ZodValidationPipe(productIdParamSchema);
@@ -49,7 +53,13 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
   @ApiResponse({ status: 404, description: 'Usuário não encontrado' })
   activateAgroPlus(@CurrentUser() user: JwtPayload) {
-    return this.usersService.activateAgroPlus(user.sub);
+    return this.usersService.activateAgroPlus(user.sub)};
+  @Patch()
+  updateMyProfile(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ZodValidationPipe(updateMyProfileSchema)) dto: UpdateMyProfileDto,
+  ) {
+    return this.usersService.updateMyProfile(user.sub, dto);
   }
 
   @Get('favorites')

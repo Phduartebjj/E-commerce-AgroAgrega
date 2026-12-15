@@ -15,11 +15,13 @@ import {
 } from './dto/shipping-quote.dto.js';
 import { orderIdParamSchema } from './dto/order-id-param.dto.js';
 import { OrdersService } from './orders.service.js';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @Post('shipping-quote')
   quoteShipping(
     @Body(new ZodValidationPipe(shippingQuoteSchema))
@@ -27,7 +29,7 @@ export class OrdersController {
   ) {
     return this.ordersService.quoteShipping(dto);
   }
-
+  @Throttle({ default: { ttl: 60_000, limit: 5 } })
   @Post()
   @UseGuards(JwtAuthGuard)
   create(
