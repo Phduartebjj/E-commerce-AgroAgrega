@@ -43,7 +43,7 @@ const makeService = () => {
       }
 
       if (key === 'FRONTEND_URL') {
-        return 'http://localhost:4200';
+        return ['http://localhost:4200'];
       }
 
       throw new Error(`Configuração não encontrada: ${key}`);
@@ -105,6 +105,32 @@ const mockGoogleToken = (payload: Record<string, unknown> | undefined) => {
 describe('AuthService', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe('me', () => {
+    it('returns the saved avatar photo and preferences without the password hash', async () => {
+      const { service, userModel } = makeService();
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValue({
+          ...fakeUser,
+          avatarPhoto: 'data:image/jpeg;base64,/9j/',
+          notificationPreferences: {
+            ordersNotification: false,
+            promotionsNotification: true,
+          },
+        }),
+      };
+      userModel.findById.mockReturnValue(query);
+
+      const result = await service.me('user-id-1');
+
+      expect(userModel.findById).toHaveBeenCalledWith('user-id-1');
+      expect(query.select).toHaveBeenCalledWith('-passwordHash +avatarPhoto');
+      expect(result).toHaveProperty('avatarPhoto');
+      expect(result).toHaveProperty('notificationPreferences.ordersNotification', false);
+    });
   });
 
   describe('register', () => {

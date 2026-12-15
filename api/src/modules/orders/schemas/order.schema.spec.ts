@@ -104,4 +104,12 @@ describe('OrderSchema', () => {
     expect(order.items[0]).not.toHaveProperty('_id');
     expect(order.shippingAddress).not.toHaveProperty('_id');
   });
+
+  it('define índices para as consultas de pedidos', () => {
+    const indexes = OrderSchema.indexes().map(([fields]) => fields);
+
+    expect(indexes).toContainEqual({ userId: 1, createdAt: -1 });
+    expect(indexes).toContainEqual({ status: 1, createdAt: -1 });
+    expect(indexes).toContainEqual({ createdAt: -1 });
+  });
 });

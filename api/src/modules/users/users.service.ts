@@ -5,14 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Types, type Model } from 'mongoose';
+import { Types, type Model, type UpdateQuery } from 'mongoose';
 import {
   ProductsService,
   toProductResponse,
   type LeanProduct,
 } from '../products/products.service.js';
 import type { CreateAddressDto, UpdateAddressDto } from './dto/address.dto.js';
-import type { UpdateAvatarDto } from './dto/avatar.dto.js';
+import type { UpdateMyProfileDto } from './dto/update-my-profile.dto.js';
 import { Address, User } from './schemas/user.schema.js';
 
 const MAX_ADDRESSES = 5;
@@ -31,11 +31,6 @@ export interface AddressResponse {
   referencePoint?: string;
 }
 
-export interface AvatarResponse {
-  avatarPreset: string;
-  avatarPhoto?: string;
-}
-
 @Injectable()
 export class UsersService {
   constructor(
@@ -44,19 +39,51 @@ export class UsersService {
     private readonly productsService: ProductsService,
   ) {}
 
-  async getAvatar(userId: string): Promise<AvatarResponse> {
+  async updateMyProfile(userId: string, dto: UpdateMyProfileDto) {
     this.validateId(userId);
-    const user = await this.userModel.findById(userId).select('avatarPreset avatarPhoto').lean().exec();
-    if (!user) throw new NotFoundException('Usuário não encontrado.');
-    return { avatarPreset: user.avatarPreset, ...(user.avatarPhoto ? { avatarPhoto: user.avatarPhoto } : {}) };
-  }
+    const set: Record<string, string | boolean> = {};
+    const update: UpdateQuery<User> = {};
 
-  async updateAvatar(userId: string, avatar: UpdateAvatarDto): Promise<AvatarResponse> {
-    this.validateId(userId);
-    const user = await this.userModel.findByIdAndUpdate(userId, { $set: avatar }, { new: true, runValidators: true })
-      .select('avatarPreset avatarPhoto').lean().exec();
-    if (!user) throw new NotFoundException('Usuário não encontrado.');
-    return { avatarPreset: user.avatarPreset, ...(user.avatarPhoto ? { avatarPhoto: user.avatarPhoto } : {}) };
+    if (dto.avatarPreset !== undefined) {
+      set.avatarPreset = dto.avatarPreset;
+    }
+
+    if (dto.avatarPhoto !== undefined) {
+      set.avatarPhoto = dto.avatarPhoto;
+    }
+
+    if (dto.notificationPreferences) {
+      for (const [key, value] of Object.entries(dto.notificationPreferences)) {
+        set[`notificationPreferences.${key}`] = value;
+      }
+    }
+
+    if (Object.keys(set).length > 0) {
+      update.$set = set;
+    }
+
+    if (dto.avatarPreset !== undefined && dto.avatarPhoto === undefined) {
+      update.$unset = { avatarPhoto: 1 };
+    }
+
+    const user = await this.userModel
+      .findByIdAndUpdate(userId, update, {
+        returnDocument: 'after',
+        runValidators: true,
+      })
+      .select('+avatarPhoto')
+      .lean()
+      .exec();
+
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+
+    return {
+      avatarPreset: user.avatarPreset,
+      avatarPhoto: user.avatarPhoto,
+      notificationPreferences: user.notificationPreferences,
+    };
   }
 
   async listFavorites(userId: string) {

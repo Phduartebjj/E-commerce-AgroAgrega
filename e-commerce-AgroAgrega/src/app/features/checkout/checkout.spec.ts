@@ -20,13 +20,25 @@ import {
 describe('Checkout', () => {
   let component: CheckoutComponent;
   let fixture: ComponentFixture<CheckoutComponent>;
-
+  const paymentApi = {
+    enabled: false,
+    createOrder: vi.fn(),
+    createPreference: vi.fn(),
+  };
   beforeEach(async () => {
     localStorage.clear();
     document.cookie = 'auth_token=; max-age=0; path=/';
+    paymentApi.enabled = false;
+    paymentApi.createOrder.mockReset();
+    paymentApi.createPreference.mockReset();
     await TestBed.configureTestingModule({
       imports: [CheckoutComponent],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PaymentApiService, useValue: paymentApi },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckoutComponent);
@@ -82,7 +94,7 @@ describe('Checkout', () => {
     });
     fixture.detectChanges();
     cart.addCartItem(TestBed.inject(ProductService).getProducts()()[0]);
-    const request = vi.spyOn(TestBed.inject(PaymentApiService), 'criarPedidoTeste');
+    const request = vi.spyOn(TestBed.inject(PaymentApiService), 'createPreference');
     component.selectPaymentMethod(component.PaymentMethod.CreditCard);
     component.checkoutForm.patchValue({
       fullName: 'Pessoa Teste', cep: '01310100', cellPhone: '11988887777',
@@ -98,4 +110,5 @@ describe('Checkout', () => {
     expect(orders.getOrders()()).toHaveLength(1);
     expect(component.checkoutError).toContain('pelo menos um produto');
   });
+
 });
