@@ -12,9 +12,16 @@ import { AuthModule } from '@modules/auth/auth.module.js';
 import { OrdersModule } from '@modules/orders/orders.module.js';
 import { QuestionsModule } from '@modules/questions/questions.module.js';
 import { ReviewsModule } from '@modules/reviews/reviews.module.js';
-
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 @Module({
   imports: [
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60_000,
+        limit: 100,
+      },
+    ]),
     ConfigModule.forRoot({
       isGlobal: true,
       validate: (cfg) => envSchema.parse(cfg),
@@ -35,6 +42,6 @@ import { ReviewsModule } from '@modules/reviews/reviews.module.js';
     QuestionsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
