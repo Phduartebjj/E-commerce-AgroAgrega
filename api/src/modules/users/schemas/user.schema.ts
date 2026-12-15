@@ -150,6 +150,10 @@ export class User {
   @Prop({ type: AgroPlusSchema, required: false, default: () => ({}) })
   agroPlus?: AgroPlus;
 
+  // Account-wide, independent of Agro+ reactivation or the daily coupon suffix.
+  @Prop({ type: Date })
+  agro20UsedAt?: Date;
+
   @Prop({
     type: [{ type: Types.ObjectId, ref: 'Product' }],
     required: false,

@@ -1,7 +1,9 @@
 import { isPlatformBrowser } from '@angular/common';
 import { ChangeDetectorRef, Component, DestroyRef, ElementRef, inject, PLATFORM_ID, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize } from 'rxjs';
+import { finalize, map, of, switchMap, throwError, type Observable } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { CouponService } from '@core/services/coupon/coupon.service';
 import { Router, RouterLink } from '@angular/router';
 
 import { Cart } from '../../core/services/cart/cart.service';
@@ -17,7 +19,7 @@ import {
 } from '@angular/forms';
 
 import { OrderService } from '@core/services/order/order.service';
-import { PaymentApiService } from '@core/services/payment-api.service';
+import { PaymentApiService, type PaymentResponse } from '@core/services/payment-api.service';
 import { CepService } from '@core/services/cep/cep';
 import { OrderPaymentMethod, OrderStatus } from '@models/order';
 import { AddressModel } from '@models/address.model';
@@ -33,6 +35,7 @@ import { AddressService } from '@core/services/address/address.service';
 })
 export class CheckoutComponent {
   private cart = inject(Cart);
+  private readonly coupons = inject(CouponService);
   private readonly cepService = inject(CepService);
   private orderService = inject(OrderService);
   private readonly paymentApiService = inject(PaymentApiService);
@@ -510,73 +513,55 @@ export class CheckoutComponent {
       this.auth.getName() ||
       'Cliente';
 
-    if (paymentMethod === OrderPaymentMethod.CreditCard && !this.demoPayments) {
-      this.submitting = true;
-      this.paymentApiService
-        .criarPedidoTeste(this.totalValue)
-        .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
-          this.submitting = false;
-          this.changeDetector.markForCheck();
-        }))
-        .subscribe({
-          next: (payment) => {
-            this.orderService.createOrder(
-              this.cart.selectedCartItems(),
-              customerName,
-              this.cart.selectedSubtotal(),
-              this.discountTotalValue,
-              0,
-              paymentMethod,
-              address,
-              OrderStatus.Pending,
-              payment.id,
-            );
-
-            this.cart.removeCoupon();
-            this.cart.removeSelectedItems();
-
-            window.location.href = payment.checkoutUrl;
-          },
-
-          error: (error) => {
-            this.checkoutError = 'Não foi possível iniciar o pagamento. Seu carrinho foi preservado. Tente novamente.';
-          },
-        });
-
-      return;
-    }
-
-    if (
-      this.demoPayments ||
-      paymentMethod === OrderPaymentMethod.Pix ||
-      paymentMethod === OrderPaymentMethod.Boleto
-    ) {
-      this.orderService.createOrder(
-        this.cart.selectedCartItems(),
-        customerName,
-        this.cart.selectedSubtotal(),
-        this.discountTotalValue,
-        0,
-        paymentMethod,
-        address,
-        OrderStatus.Confirmed,
-      );
-    } else {
-      this.orderService.createOrder(
-        this.cart.selectedCartItems(),
-        customerName,
-        this.cart.selectedSubtotal(),
-        this.discountTotalValue,
-        0,
-        paymentMethod,
-        address,
-      );
-    }
-
-    this.cart.removeCoupon();
-    this.cart.removeSelectedItems();
-
-    this.router.navigate(['/orders']);
+    const coupon = this.cart.coupon();
+    const agro20Code = (coupon?.campaignCode ?? coupon?.code) === 'AGRO20' ? coupon?.code : undefined;
+    const account = this.auth.currentUserId();
+    const items = this.checkoutItems();
+    const subtotal = this.subTotal();
+    const discount = this.discountTotalValue;
+    const external = paymentMethod === OrderPaymentMethod.CreditCard && !this.demoPayments;
+    const payment$: Observable<PaymentResponse | null> = external
+      ? this.paymentApiService.criarPedidoTeste(this.totalValue)
+      : of(null);
+    this.submitting = true;
+    payment$.pipe(
+      switchMap(payment => {
+        if (account !== this.auth.currentUserId() || items !== this.checkoutItems() || coupon !== this.cart.coupon()) {
+          return throwError(() => new Error('O carrinho mudou. Confira os itens antes de finalizar.'));
+        }
+        // Only the browser checkout needs a separate claim. POST /orders handles its own.
+        return agro20Code
+          ? this.coupons.redeemDemoAgro20(agro20Code).pipe(map(() => payment))
+          : of(payment);
+      }),
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        this.submitting = false;
+        this.changeDetector.markForCheck();
+      }),
+    ).subscribe({
+      next: payment => {
+        if (account !== this.auth.currentUserId()) return;
+        const confirmed = this.demoPayments || paymentMethod === OrderPaymentMethod.Pix ||
+          paymentMethod === OrderPaymentMethod.Boleto;
+        this.orderService.createOrder(
+          items, customerName, subtotal, discount, 0, paymentMethod, address,
+          confirmed ? OrderStatus.Confirmed : OrderStatus.Pending,
+          payment?.id,
+        );
+        this.cart.removeCoupon();
+        this.cart.removeSelectedItems();
+        if (payment) window.location.href = payment.checkoutUrl;
+        else this.router.navigate(['/orders']);
+      },
+      error: (error: unknown) => {
+        const failure = error instanceof HttpErrorResponse ? error.error?.error : undefined;
+        if (failure?.code === 'COUPON_ALREADY_USED') this.cart.removeCoupon();
+        this.checkoutError = failure?.message ||
+          (error instanceof Error && !(error instanceof HttpErrorResponse) ? error.message :
+            'Não foi possível finalizar o pedido. Seu carrinho foi preservado. Tente novamente.');
+      },
+    });
   }
 }
 

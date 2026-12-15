@@ -153,6 +153,30 @@ describe('StoreBenefitsComponent', () => {
     http.verify();
   });
 
+  it('disables the daily AGRO20 for an account that used it and resets on logout', () => {
+    const http = TestBed.inject(HttpTestingController);
+    userId.set('buyer');
+    fixture.detectChanges();
+    http.expectOne(environment.apiUrl + '/auth/me').flush({
+      success: true,
+      data: { agroPlus: { active: true }, agro20UsedAt: '2026-12-14T10:00:00Z' },
+    });
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const ticket = Array.from(host.querySelectorAll('.coupon-ticket')).find(
+      element => element.textContent?.includes('AGRO20'),
+    );
+    const button = ticket!.querySelector<HTMLButtonElement>('.coupon-apply')!;
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain('Já utilizado');
+    button.click();
+    expect(applyCoupon).not.toHaveBeenCalled();
+    userId.set(null);
+    fixture.detectChanges();
+    expect(component.agro20Used()).toBe(false);
+    http.verify();
+  });
+
   it('should offer the eight Agro+ benefits from the new showcase', () => {
     expect(component.agroPlusBenefits).toHaveLength(8);
     expect(component.agroPlusBenefits.map((benefit) => benefit.id)).toEqual(

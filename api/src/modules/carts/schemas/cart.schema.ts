@@ -1,9 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { SchemaTypes, type Types } from 'mongoose';
 
 @Schema({ _id: false })
 export class CartItem {
-  @Prop({ type: Types.ObjectId, ref: 'Product', required: true })
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'Product', required: true })
   productId: Types.ObjectId;
   @Prop({
     type: Number,
@@ -21,7 +21,12 @@ export class CartItem {
 export const CartItemSchema = SchemaFactory.createForClass(CartItem);
 @Schema({ timestamps: true, optimisticConcurrency: true })
 export class Cart {
-  @Prop({ type: Types.ObjectId, ref: 'User', unique: true, required: true })
+  @Prop({
+    type: SchemaTypes.ObjectId,
+    ref: 'User',
+    unique: true,
+    required: true,
+  })
   userId: Types.ObjectId;
   @Prop({ type: [CartItemSchema], default: [] })
   items: CartItem[];

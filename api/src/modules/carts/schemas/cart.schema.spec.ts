@@ -22,6 +22,34 @@ const makeCart = (overrides: Record<string, unknown> = {}) => {
 };
 
 describe('CartSchema', () => {
+  it('converte os IDs do JWT e do produto para ObjectId', () => {
+    const cart = makeCart({
+      userId: validCart.userId.toString(),
+      items: [
+        { productId: validCart.items[0].productId.toString(), quantity: 1 },
+      ],
+    });
+    expect(cart.userId).toBeInstanceOf(Types.ObjectId);
+    expect(cart.items[0].productId).toBeInstanceOf(Types.ObjectId);
+    expect(cart.userId.equals(validCart.userId)).toBe(true);
+    expect(cart.items[0].productId.equals(validCart.items[0].productId)).toBe(
+      true,
+    );
+  });
+
+  it('rejeita IDs inválidos de usuário e produto', async () => {
+    const cart = makeCart({
+      userId: 'invalid',
+      items: [{ productId: 'invalid', quantity: 1 }],
+    });
+    await expect(cart.validate()).rejects.toMatchObject({
+      errors: {
+        userId: expect.anything(),
+        'items.0.productId': expect.anything(),
+      },
+    });
+  });
+
   it('aceita um carrinho válido', async () => {
     await expect(makeCart().validate()).resolves.toBeUndefined();
   });

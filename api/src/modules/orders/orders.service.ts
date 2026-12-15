@@ -219,6 +219,16 @@ export class OrdersService {
 
           const totalCents = subtotalCents - discountCents + shippingCents;
 
+          if (coupon?.code === 'AGRO20') {
+            if (!couponDiscountCents) {
+              throw new BadRequestException(
+                'AGRO20 exige um pedido com desconto positivo.',
+              );
+            }
+            // Roll back the claim if stock reservation or order creation fails.
+            await this.coupons.recordAgro20(userId, session);
+          }
+
           // Reserva atômica do estoque dentro da transação.
           for (const item of orderItems) {
             const result = await this.productModel

@@ -155,8 +155,16 @@ temporário com nome aleatório.
 | Método | Rota | Observação |
 | :--- | :--- | :--- |
 | POST | `/coupons/validate` 🔒 | `{ code }` → `{ code, discountPercent, discountCents }` |
+| POST | `/coupons/agro20/redeem` 🔒 | `{ code }` confirma o uso do AGRO20 no checkout demonstrativo |
 | POST | `/coupons` 👑 | criar cupom |
 | POST | `/users/me/agro-plus` 🔒 | ativar Agro+ → `{ active, activatedAt }` (preserva a primeira ativação) |
+
+AGRO20 vale uma vez por conta, inclusive com sufixo diário. A prévia não
+consome o cupom. O checkout demonstrativo confirma o uso na API antes de salvar
+o pedido no navegador. Clientes de `POST /orders` enviam apenas `couponCode`
+no pedido, pois a transação já registra o uso junto com a reserva de estoque.
+Falhas nessa transação desfazem o registro. Uma compra já registrada conta
+mesmo após cancelamento. Novas tentativas retornam 409 `COUPON_ALREADY_USED`.
 
 A prévia usa o subtotal do carrinho salvo. O pedido recalcula o desconto sobre os itens comprados. O código pode ser da campanha ou incluir o sufixo `-AAAAMMDD` do dia em São Paulo. Código ausente no banco, inativo ou de outro dia retorna 404 `COUPON_NOT_FOUND`. Fora da validade retorna 422 `COUPON_EXPIRED`. Um cupom exclusivo sem Agro+ ativo retorna 403 `COUPON_MEMBERS_ONLY`.
 

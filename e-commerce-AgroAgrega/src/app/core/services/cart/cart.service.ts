@@ -166,6 +166,10 @@ export class Cart {
         done?.();
       },
       error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.error?.error?.code === 'COUPON_ALREADY_USED') {
+          const current = this.appliedCoupon();
+          if ((current?.campaignCode ?? current?.code) === 'AGRO20') this.appliedCoupon.set(null);
+        }
         const message =
           error instanceof HttpErrorResponse
             ? error.status === 401

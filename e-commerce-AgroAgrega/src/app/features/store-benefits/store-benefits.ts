@@ -48,6 +48,7 @@ export class StoreBenefitsComponent {
   readonly agroPlusCoupon = COUPONS.find((coupon) => coupon.code === 'AGRO20')!;
   private readonly destroyRef = inject(DestroyRef);
   readonly agroPlusActive = signal(false);
+  readonly agro20Used = signal(false);
   readonly feedbackMessage = signal('');
   readonly selectedCouponFilter = signal<CouponFilter>('all');
   readonly couponSearch = signal('');
@@ -256,10 +257,14 @@ export class StoreBenefitsComponent {
     effect(onCleanup => {
       const userId = this.auth.currentUserId();
       this.agroPlusActive.set(false);
+      this.agro20Used.set(false);
       this.feedbackMessage.set('');
       if (!userId || !isPlatformBrowser(this.platformId)) return;
       const request = this.couponCatalog.membership().subscribe({
-        next: active => { if (active) this.agroPlusActive.set(true); },
+        next: ({ active, used }) => {
+          if (active) this.agroPlusActive.set(true);
+          this.agro20Used.set(used);
+        },
         error: () => this.feedbackMessage.set('Não foi possível consultar o Agro+.'),
       });
       onCleanup(() => request.unsubscribe());
@@ -272,7 +277,8 @@ export class StoreBenefitsComponent {
   }
 
   isCouponApplied(coupon: CouponModel): boolean {
-    return this.cart.coupon()?.code === coupon.code;
+    const current = this.cart.coupon();
+    return !!current && this.couponCampaign(current) === this.couponCampaign(coupon);
   }
 
   isAgroPlusCoupon(coupon: CouponModel): boolean {
@@ -304,7 +310,7 @@ export class StoreBenefitsComponent {
 
   couponDescription(coupon: CouponModel): string {
     const descriptions: Record<string, string> = {
-      AGRO20: 'Desconto exclusivo para membros Agro+ em produtos participantes.',
+      AGRO20: 'Desconto exclusivo para membros Agro+, válido uma vez por conta.',
       BEMVINDO10: 'Uma ajuda para começar sua primeira compra no catálogo AgroAgrega.',
       CAMPO15: 'Mais economia para equipar a propriedade e cuidar da produção.',
       SAFRA12: 'Aproveite a temporada para preparar sua próxima compra.',
@@ -323,7 +329,7 @@ export class StoreBenefitsComponent {
 
   couponApplicability(coupon: CouponModel): string {
     const applicability: Record<string, string> = {
-      AGRO20: 'Válido para produtos selecionados',
+      AGRO20: 'Uso único por conta',
       BEMVINDO10: 'Válido para toda a loja',
       CAMPO15: 'Válido para produtos selecionados',
       SAFRA12: 'Válido para produtos selecionados',

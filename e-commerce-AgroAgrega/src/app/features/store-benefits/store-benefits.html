@@ -135,10 +135,13 @@
                     <button
                       type="button"
                       class="coupon-apply"
+                      [disabled]="isAgroPlusCoupon(coupon) && (agro20Used() || isCouponApplied(coupon))"
                       [class.coupon-apply--applied]="isCouponApplied(coupon)"
                       (click)="applyCoupon(coupon)"
                     >
-                      @if (isCouponApplied(coupon)) {
+                      @if (isAgroPlusCoupon(coupon) && agro20Used()) {
+                        Já utilizado
+                      } @else if (isCouponApplied(coupon)) {
                         Cupom aplicado
                       } @else if (isAgroPlusCoupon(coupon) && !agroPlusActive()) {
                         Conhecer Agro+
@@ -473,10 +476,13 @@
             >
               Quero ser Agro+ <span aria-hidden="true">→</span>
             </button>
+          } @else if (agro20Used()) {
+            <span class="plus-member-status">AGRO20 já utilizado</span>
           } @else {
             <button
               type="button"
               class="plus-button plus-button--lime"
+              [disabled]="isCouponApplied(agroPlusCoupon)"
               (click)="applyAgroPlusCoupon()"
             >
               {{ isCouponApplied(agroPlusCoupon) ? 'AGRO20 aplicado' : 'Usar meu AGRO20' }}
@@ -490,14 +496,15 @@
         <article class="plus-member-coupon plus-inset">
           <div>
             <span class="plus-kicker">Seu benefício exclusivo</span><strong>AGRO20</strong>
-            <p>20% de desconto em produtos participantes.</p>
+            <p>20% de desconto em produtos participantes, uma vez por conta.</p>
           </div>
           <button
             type="button"
             class="plus-button plus-button--green"
+            [disabled]="agro20Used() || isCouponApplied(agroPlusCoupon)"
             (click)="applyAgroPlusCoupon()"
           >
-            {{ isCouponApplied(agroPlusCoupon) ? 'Aplicado ao carrinho' : 'Aplicar AGRO20' }}
+            {{ agro20Used() ? 'AGRO20 já utilizado' : isCouponApplied(agroPlusCoupon) ? 'Aplicado ao carrinho' : 'Aplicar AGRO20' }}
           </button>
         </article>
       }
@@ -520,7 +527,7 @@
         </p>
         <p>
           As condições elegíveis aparecem antes da compra. Após a ativação, o cupom AGRO20 fica
-          disponível para sua conta.
+          disponível para uma única compra por conta, inclusive quando o código inclui a data.
         </p>
       </details>
     </div>

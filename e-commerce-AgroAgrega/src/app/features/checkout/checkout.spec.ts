@@ -1,4 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { environment } from '../../../environments/environment';
 import { provideRouter } from '@angular/router';
 import { Cart } from '@core/services/cart/cart.service';
 import { Auth } from '@core/services/auth/auth.service';
@@ -24,7 +27,7 @@ describe('Checkout', () => {
     document.cookie = 'auth_token=; max-age=0; path=/';
     await TestBed.configureTestingModule({
       imports: [CheckoutComponent],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckoutComponent);
@@ -34,6 +37,49 @@ describe('Checkout', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  it.each([200, 409])('confirma AGRO20 somente ao finalizar e trata HTTP %i', status => {
+    const http = TestBed.inject(HttpTestingController);
+    const cart = TestBed.inject(Cart);
+    const orders = TestBed.inject(OrderService);
+    vi.spyOn(component.router, 'navigate').mockResolvedValue(true);
+    TestBed.inject(Auth).currentUserId.set('buyer');
+    fixture.detectChanges();
+    const product = { id: 'a'.repeat(24), priceCents: 10000, title: 'Sensor', images: [] };
+    http.expectOne(environment.apiUrl + '/cart').flush({
+      success: true, data: { items: [{ product, quantity: 1 }] },
+    });
+    const preview = {success:true, data:{code:'AGRO20',discountPercent:20,discountCents:2000}};
+    cart.applyCoupon('AGRO20');
+    http.expectOne(environment.apiUrl + '/coupons/validate').flush(preview);
+    const url = environment.apiUrl + '/coupons/agro20/redeem';
+    component.finishOrder();
+    http.expectNone(url);
+    component.selectPaymentMethod(component.PaymentMethod.Pix);
+    component.checkoutForm.patchValue({
+      fullName: 'Pessoa Teste', cep: '01310100', cellPhone: '11988887777',
+      address: 'Avenida Paulista', number: '100', neighborhood: 'Bela Vista', city: 'São Paulo', state: 'SP',
+    });
+    component.finishOrder();
+    component.finishOrder();
+    const claim = http.expectOne({method:'POST',url});
+    expect(claim.request.body).toEqual({code:'AGRO20'});
+    expect(orders.getOrders()()).toHaveLength(0);
+    if (status === 409) {
+      claim.flush({success:false,error:{code:'COUPON_ALREADY_USED',message:'AGRO20 já usado.'}},
+        {status, statusText:'Conflict'});
+      expect(component.checkoutError).toContain('já usado');
+      expect(orders.getOrders()()).toHaveLength(0);
+      expect(cart.isEmpty()).toBe(false);
+    } else {
+      claim.flush(preview);
+      expect(orders.getOrders()()).toHaveLength(1);
+      expect(cart.isEmpty()).toBe(true);
+    }
+    expect(cart.coupon()).toBeNull();
+    expect(component.submitting).toBe(false);
+    http.verify();
   });
 
   it('calculates a future delivery window using business days', () => {

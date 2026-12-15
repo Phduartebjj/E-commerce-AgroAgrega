@@ -116,6 +116,12 @@ Categoria e marca mantêm os valores que o front já usa hoje, para não precisa
 
 O carrinho guarda só produto e quantidade. O preço é sempre lido do produto na hora.
 
+Em bancos anteriores à correção da T18, pare a API, confira o destino de
+`MONGODB_URI` e execute `npm run migrate:cart` na pasta `api` antes de reiniciar.
+O comando converte IDs de texto para ObjectId e marca o cupom existente
+`AGRO20` como exclusivo do Agro+. Pode ser repetido. Se houver dois carrinhos
+para a mesma conta, a verificação interrompe a migração antes de gravar dados.
+
 ### 3.5 `orders` (T16)
 
 ```ts

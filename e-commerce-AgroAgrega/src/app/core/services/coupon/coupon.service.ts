@@ -116,8 +116,19 @@ export class CouponService {
   membership() {
     return this.injector
       .get(HttpClient)
-      .get<ApiSuccessResponse<{ agroPlus?: { active: boolean } }>>(environment.apiUrl + '/auth/me')
-      .pipe(map(({ data }) => data.agroPlus?.active === true));
+      .get<ApiSuccessResponse<{ agroPlus?: { active: boolean }; agro20UsedAt?: string }>>(
+        environment.apiUrl + '/auth/me',
+      )
+      .pipe(map(({ data }) => ({
+        active: data.agroPlus?.active === true,
+        used: Boolean(data.agro20UsedAt),
+      })));
+  }
+
+  redeemDemoAgro20(code: string) {
+    return this.injector.get(HttpClient).post<ApiSuccessResponse<CouponPreview>>(
+      environment.apiUrl + '/coupons/agro20/redeem', { code },
+    );
   }
 
   activateAgroPlus() {

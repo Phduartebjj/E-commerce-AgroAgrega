@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { CartsModule } from '../carts/carts.module.js';
 import { UsersModule } from '../users/users.module.js';
+import { Order, OrderSchema } from '../orders/schemas/order.schema.js';
 import { CouponsService } from './coupons.service.js';
 import { CouponsController } from './coupons.controller.js';
 
@@ -11,7 +12,10 @@ import { CouponsController } from './coupons.controller.js';
   imports: [
     CartsModule,
     UsersModule,
-    MongooseModule.forFeature([{ name: Coupon.name, schema: CouponSchema }]),
+    MongooseModule.forFeature([
+      { name: Coupon.name, schema: CouponSchema },
+      { name: Order.name, schema: OrderSchema },
+    ]),
   ],
   controllers: [CouponsController],
   providers: [CouponsService],

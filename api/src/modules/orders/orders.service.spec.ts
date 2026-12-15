@@ -202,6 +202,10 @@ function makeHarness(
   };
 
   const orderModel = {
+    exists: vi.fn().mockReturnValue({
+      session: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue(null),
+    }),
     create: orderCreate,
     find: vi.fn().mockReturnValue(orderFindQuery),
     countDocuments: orderCountDocuments,
@@ -220,6 +224,9 @@ function makeHarness(
   };
 
   const userModel = {
+    updateOne: vi.fn().mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ modifiedCount: 1 }),
+    }),
     findById: vi.fn().mockReturnValue(userQuery),
   };
 
@@ -258,6 +265,7 @@ function makeHarness(
       couponModel as unknown as Model<Coupon>,
       userModel as unknown as Model<User>,
       {} as CartsService,
+      orderModel as unknown as Model<Order>,
     ),
     userModel as unknown as Model<User>,
     cepLookupService as unknown as CepLookupService,
@@ -529,7 +537,7 @@ describe('OrdersService', () => {
       membersOnly: true,
       active: true,
     };
-    const { service, orderCreate, couponQuery, session } = makeHarness({
+    const { service, orderCreate, couponQuery, session, userModel } = makeHarness({
       coupon,
       shippingCents: 0,
     });
@@ -540,6 +548,12 @@ describe('OrdersService', () => {
     });
     const payload = orderCreate.mock.calls[0][0][0] as any;
     expect(couponQuery.session).toHaveBeenCalledWith(session);
+    expect(userModel.updateOne).toHaveBeenCalledWith(
+      { _id: userId.toString(), 'agroPlus.active': true, agro20UsedAt: null },
+      { $set: { agro20UsedAt: expect.any(Date) } },
+      { session },
+    );
+    expect(payload.couponCode).toBe('AGRO20');
     expect(payload.subtotalCents).toBe(39990);
     expect(payload.discountCents).toBe(11197);
     expect(payload.totalCents).toBe(28793);

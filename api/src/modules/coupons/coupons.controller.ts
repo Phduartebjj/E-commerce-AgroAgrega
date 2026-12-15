@@ -55,11 +55,33 @@ export class CouponsController {
   @ApiResponse({ status: 401, description: 'Login necessário' })
   @ApiResponse({ status: 403, description: 'COUPON_MEMBERS_ONLY' })
   @ApiResponse({ status: 404, description: 'COUPON_NOT_FOUND' })
+  @ApiResponse({ status: 409, description: 'COUPON_ALREADY_USED' })
   @ApiResponse({ status: 422, description: 'COUPON_EXPIRED' })
   validate(
     @CurrentUser() user: JwtPayload,
     @Body(new ZodValidationPipe(validateCouponSchema)) dto: ValidateCouponDto,
   ) {
     return this.coupons.validate(dto.code, user.sub);
+  }
+
+  @Post('agro20/redeem')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Confirma o uso único do AGRO20 no checkout demonstrativo',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['code'],
+      properties: { code: { type: 'string', example: 'AGRO20' } },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Uso registrado na conta' })
+  @ApiResponse({ status: 409, description: 'COUPON_ALREADY_USED' })
+  redeemDemoAgro20(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ZodValidationPipe(validateCouponSchema)) dto: ValidateCouponDto,
+  ) {
+    return this.coupons.redeemDemoAgro20(dto.code, user.sub);
   }
 }

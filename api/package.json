@@ -7,6 +7,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
+    "migrate:cart": "node --env-file=.env scripts/migrate-cart-ids.mjs",
     "seed": "nest build && node dist/database/seed/seed.js",
     "build": "nest build",
     "deploy": "nest deploy",
