@@ -8,6 +8,7 @@
   "type": "module",
   "scripts": {
     "seed": "nest build && node dist/database/seed/seed.js",
+    "indexes:check": "nest build && node dist/database/index-check.js",
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
