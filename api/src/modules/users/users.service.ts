@@ -38,6 +38,25 @@ export class UsersService {
     private readonly productsService: ProductsService,
   ) {}
 
+  async activateAgroPlus(userId: string) {
+    this.validateId(userId);
+    const updated = await this.userModel
+      .findOneAndUpdate(
+        { _id: userId, 'agroPlus.active': { $ne: true } },
+        {
+          $set: { 'agroPlus.active': true, 'agroPlus.activatedAt': new Date() },
+        },
+        { returnDocument: 'after' },
+      )
+      .select('agroPlus')
+      .exec();
+    const user =
+      updated ??
+      (await this.userModel.findById(userId).select('agroPlus').exec());
+    if (!user) throw new NotFoundException('Usuário não encontrado.');
+    return user.agroPlus;
+  }
+
   async listFavorites(userId: string) {
     this.validateId(userId);
     const user = await this.userModel

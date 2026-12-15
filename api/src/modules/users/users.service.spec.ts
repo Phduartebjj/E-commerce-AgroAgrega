@@ -38,6 +38,40 @@ const makeService = () => {
   return { service, userModel, productsService };
 };
 
+describe('UsersService.activateAgroPlus', () => {
+  it('ativa uma vez e preserva a data original nas chamadas seguintes', async () => {
+    const { service, userModel } = makeService();
+    const agroPlus = { active: true, activatedAt: new Date('2026-12-10') };
+    userModel.findOneAndUpdate
+      .mockReturnValueOnce(query({ agroPlus }))
+      .mockReturnValueOnce(query(null));
+    userModel.findById.mockReturnValue(query({ agroPlus }));
+    await expect(service.activateAgroPlus(userId)).resolves.toEqual(agroPlus);
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: userId, 'agroPlus.active': { $ne: true } },
+      {
+        $set: {
+          'agroPlus.active': true,
+          'agroPlus.activatedAt': expect.any(Date),
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    expect(userModel.findById).not.toHaveBeenCalled();
+    await expect(service.activateAgroPlus(userId)).resolves.toEqual(agroPlus);
+    expect(userModel.findById).toHaveBeenCalledWith(userId);
+  });
+
+  it('recusa usuário inexistente', async () => {
+    const { service, userModel } = makeService();
+    userModel.findOneAndUpdate.mockReturnValue(query(null));
+    userModel.findById.mockReturnValue(query(null));
+    await expect(service.activateAgroPlus(userId)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+});
+
 describe('UsersService favorites', () => {
   const favoritesQuery = (result: unknown) => {
     const populate = vi.fn().mockReturnValue({

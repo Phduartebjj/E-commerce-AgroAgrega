@@ -3,11 +3,13 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { CurrentUser } from '@common/decorators/current-user.decorator.js';
 import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard.js';
@@ -27,6 +29,28 @@ const productIdPipe = new ZodValidationPipe(productIdParamSchema);
 @UseGuards(JwtAuthGuard)
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
+
+  @Post('agro-plus')
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Ativa o Agro+ e preserva a data se já estiver ativo',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Estado atual do Agro+',
+    schema: {
+      example: {
+        success: true,
+        data: { active: true, activatedAt: '2026-12-14T15:00:00.000Z' },
+      },
+    },
+  })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 404, description: 'Usuário não encontrado' })
+  activateAgroPlus(@CurrentUser() user: JwtPayload) {
+    return this.usersService.activateAgroPlus(user.sub);
+  }
 
   @Get('favorites')
   listFavorites(@CurrentUser() user: JwtPayload) {

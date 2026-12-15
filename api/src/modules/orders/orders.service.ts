@@ -1,14 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
-  type ClientSession,
   type Connection,
   type Model,
   Types,
@@ -16,26 +14,12 @@ import {
 import { CepLookupService } from '../../common/services/cep-lookup.service.js';
 import { User } from '../users/schemas/user.schema.js';
 import { Product } from '../products/schemas/product.schema.js';
-import { Coupon } from '../coupons/schemas/coupon.schema.js';
+import { CouponsService } from '../coupons/coupons.service.js';
 import { Order, type PaymentMethod, type Status } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
 import type { ShippingQuoteDto } from './dto/shipping-quote.dto.js';
 import type { ListAdminOrdersQueryDto } from './dto/list-admin-orders.dto.js';
 import { ShippingCalculatorService } from './services/shipping-calculator.service.js';
-
-function saoPauloDateKey(date: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Sao_Paulo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
-
-  const part = (type: string) =>
-    parts.find((item) => item.type === type)!.value;
-
-  return `${part('year')}${part('month')}${part('day')}`;
-}
 
 const STATUS_TRANSITIONS: Record<Status, readonly Status[]> = {
   PENDING: ['CONFIRMED', 'CANCELLED'],
@@ -54,8 +38,7 @@ export class OrdersService {
     @InjectModel(Product.name)
     private readonly productModel: Model<Product>,
 
-    @InjectModel(Coupon.name)
-    private readonly couponModel: Model<Coupon>,
+    private readonly couponsService: CouponsService,
 
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
@@ -121,7 +104,6 @@ export class OrdersService {
       );
     }
 
-    const now = new Date();
     const session = await this.connection.startSession();
 
     try {
@@ -150,19 +132,6 @@ export class OrdersService {
           const productsById = new Map(
             products.map((product) => [product._id.toString(), product]),
           );
-
-          let couponDiscountPercent = 0;
-
-          if (dto.couponCode) {
-            const coupon = await this.findValidCoupon(
-              dto.couponCode,
-              user,
-              now,
-              session,
-            );
-
-            couponDiscountPercent = coupon.discountPercent;
-          }
 
           let subtotalCents = 0;
           let shippingCents = 0;
@@ -228,9 +197,14 @@ export class OrdersService {
             });
           }
 
-          const couponDiscountCents = Math.round(
-            (subtotalCents * couponDiscountPercent) / 100,
-          );
+          const couponDiscountCents = dto.couponCode
+            ? (await this.couponsService.applyCoupon(
+                dto.couponCode,
+                userId,
+                subtotalCents,
+                session,
+              )).discountCents
+            : 0;
 
           const subtotalAfterCoupon = subtotalCents - couponDiscountCents;
 
@@ -471,49 +445,5 @@ export class OrdersService {
     } finally {
       await session.endSession();
     }
-  }
-
-  private async findValidCoupon(
-    input: string,
-    user: User,
-    now: Date,
-    session: ClientSession,
-  ): Promise<Coupon> {
-    const match = input.match(/^([A-Z0-9]{1,30})(?:-(\d{8}))?$/);
-
-    if (!match) {
-      throw new BadRequestException('Código de cupom inválido.');
-    }
-
-    const [, baseCode, dateSuffix] = match;
-
-    if (dateSuffix && dateSuffix !== saoPauloDateKey(now)) {
-      throw new BadRequestException('Este cupom diário expirou.');
-    }
-
-    const coupon = await this.couponModel
-      .findOne({ code: baseCode, active: true })
-      .session(session)
-      .exec();
-
-    if (!coupon) {
-      throw new BadRequestException('Cupom inválido ou inativo.');
-    }
-
-    if (coupon.validFrom && now < coupon.validFrom) {
-      throw new BadRequestException('Este cupom ainda não está válido.');
-    }
-
-    if (coupon.validUntil && now > coupon.validUntil) {
-      throw new BadRequestException('Este cupom expirou.');
-    }
-
-    if (coupon.membersOnly && !user.agroPlus?.active) {
-      throw new ForbiddenException(
-        'Este cupom é exclusivo para membros Agro Plus.',
-      );
-    }
-
-    return coupon;
   }
 }
