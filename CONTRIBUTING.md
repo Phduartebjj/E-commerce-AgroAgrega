@@ -108,6 +108,8 @@ Antes de pedir revisão:
 - [ ] Swagger atualizado para endpoints novos ou alterados
 - [ ] Descrição com `Refs #N` ou `Closes #N`
 
+**Revisores:** Igor ou Gustavo Mendonça. É preciso **1 aprovação** para o merge. Quem abriu o PR não aprova o próprio PR.
+
 ---
 
 ## 6. Checklist de segurança para recursos por usuário
@@ -123,4 +125,3 @@ Antes de criar ou alterar rotas que consultam recursos privados por ID:
 - [ ] Em respostas públicas, usar mapeamento explícito de campos permitidos; nunca expor CPF, e-mail, tokens ou dados privados.
 - [ ] Em webhooks, validar a assinatura antes de processar o evento e manter os segredos somente em variáveis de ambiente.
 - [ ] Garantir idempotência e proteção contra atualizações concorrentes em operações financeiras e mudanças de status.
-      **Revisores:** Igor ou Gustavo Mendonça. É preciso **1 aprovação** para o merge. Quem abriu o PR não aprova o próprio PR.
