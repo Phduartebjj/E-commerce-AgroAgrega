@@ -79,6 +79,9 @@ describe('OrdersController (HTTP)', () => {
   const ordersService = {
     createOrder: vi.fn(),
     quoteShipping: vi.fn(),
+    findMyOrders: vi.fn(),
+    findMyOrderById: vi.fn(),
+    cancelOrder: vi.fn(),
   };
 
   const jwtService = {
@@ -109,6 +112,12 @@ describe('OrdersController (HTTP)', () => {
     jwtService.verifyAsync.mockResolvedValue(jwtPayload);
     ordersService.createOrder.mockResolvedValue(createdOrder);
     ordersService.quoteShipping.mockResolvedValue(shippingQuoteResult);
+    ordersService.findMyOrders.mockResolvedValue([createdOrder]);
+    ordersService.findMyOrderById.mockResolvedValue(createdOrder);
+    ordersService.cancelOrder.mockResolvedValue({
+      ...createdOrder,
+      status: 'CANCELLED',
+    });
   });
 
   afterAll(async () => {
@@ -240,4 +249,101 @@ describe('OrdersController (HTTP)', () => {
 
     expect(ordersService.createOrder).not.toHaveBeenCalled();
   });
+
+  it('rejeita listagem de pedidos sem autenticação', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/orders')
+      .expect(401);
+
+    expect(jwtService.verifyAsync).not.toHaveBeenCalled();
+    expect(ordersService.findMyOrders).not.toHaveBeenCalled();
+  });
+
+  it('lista somente os pedidos vinculados ao usuário autenticado', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/v1/orders')
+      .set('Authorization', 'Bearer token-valido')
+      .expect(200);
+
+    expect(ordersService.findMyOrders).toHaveBeenCalledWith(jwtPayload.sub);
+    expect(response.body).toEqual({
+      success: true,
+      data: [createdOrder],
+    });
+  });
+
+  it('rejeita consulta individual sem autenticação', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/orders/665f1a2b3c4d5e6f7a8b9c0d')
+      .expect(401);
+
+    expect(ordersService.findMyOrderById).not.toHaveBeenCalled();
+  });
+
+  it('consulta pedido usando o ID e o usuário autenticado', async () => {
+    const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
+
+    const response = await request(app.getHttpServer())
+      .get(`/api/v1/orders/${orderId}`)
+      .set('Authorization', 'Bearer token-valido')
+      .expect(200);
+
+    expect(ordersService.findMyOrderById).toHaveBeenCalledWith(
+      jwtPayload.sub,
+      orderId,
+    );
+    expect(response.body).toEqual({
+      success: true,
+      data: createdOrder,
+    });
+  });
+
+  it('rejeita ID inválido na consulta individual', async () => {
+    await request(app.getHttpServer())
+      .get('/api/v1/orders/id-invalido')
+      .set('Authorization', 'Bearer token-valido')
+      .expect(400);
+
+    expect(ordersService.findMyOrderById).not.toHaveBeenCalled();
+  });
+
+  it('rejeita cancelamento sem autenticação', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/orders/665f1a2b3c4d5e6f7a8b9c0d/cancel')
+      .expect(401);
+
+    expect(ordersService.cancelOrder).not.toHaveBeenCalled();
+  });
+
+  it('cancela pedido usando o ID e o usuário autenticado', async () => {
+    const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
+    const cancelledOrder = {
+      ...createdOrder,
+      status: 'CANCELLED',
+    };
+
+    const response = await request(app.getHttpServer())
+      .post(`/api/v1/orders/${orderId}/cancel`)
+      .set('Authorization', 'Bearer token-valido')
+      .expect(201);
+
+    expect(ordersService.cancelOrder).toHaveBeenCalledWith(
+      jwtPayload.sub,
+      orderId,
+    );
+    expect(response.body).toEqual({
+      success: true,
+      data: cancelledOrder,
+    });
+  });
+
+  it('rejeita ID inválido no cancelamento', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/orders/id-invalido/cancel')
+      .set('Authorization', 'Bearer token-valido')
+      .expect(400);
+
+    expect(ordersService.cancelOrder).not.toHaveBeenCalled();
+  });
+
 });

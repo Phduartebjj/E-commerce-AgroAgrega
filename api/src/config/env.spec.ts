@@ -8,6 +8,48 @@ const validEnv = {
 };
 
 describe('envSchema', () => {
+  it('aceita FRONTEND_URL quando informado', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      FRONTEND_URL: 'http://localhost:4200',
+    });
+
+    expect(result.success && result.data.FRONTEND_URL).toEqual([
+      'http://localhost:4200',
+    ]);
+  });
+
+  it('aceita mais de uma URL em FRONTEND_URL separadas por vírgula', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      FRONTEND_URL: 'http://localhost:4200, https://example.com',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.FRONTEND_URL).toEqual([
+      'http://localhost:4200',
+      'https://example.com',
+    ]);
+  });
+
+  it('rejeita FRONTEND_URL inválida', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      FRONTEND_URL: 'invalid-url',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('rejeita se uma FRONTEND_URL for válida e a outra inválida', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      FRONTEND_URL: 'http://localhost:4200, invalid-url',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
   it('aceita ambiente sem GOOGLE_CLIENT_ID', () => {
     const result = envSchema.safeParse(validEnv);
 

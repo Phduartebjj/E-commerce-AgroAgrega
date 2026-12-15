@@ -5,9 +5,14 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
 import { ConfigService } from '@nestjs/config';
 import { Env } from './config/env.js';
+import helmet from 'helmet';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  app.use(helmet());
+  app.useBodyParser('json', { limit: '512kb' });
   const config = app.get(ConfigService<Env, true>);
   app.enableCors({
     origin: config.get('FRONTEND_URL', { infer: true }),
