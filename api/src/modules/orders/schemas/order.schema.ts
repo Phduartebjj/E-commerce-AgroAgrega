@@ -6,6 +6,7 @@ export const PAYMENT_METHODS = [
   'CREDIT_CARD',
   'DEBIT_CARD',
   'BOLETO',
+  'MERCADO_PAGO',
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -125,8 +126,12 @@ export class Order {
   @Prop({ type: String, trim: true, uppercase: true })
   couponCode?: string;
 
-  @Prop({ type: String })
-  mercadoPagoPaymentId?: string;
+  @Prop({ type: String, trim: true })
+  mercadoPagoPreferenceId?: string;
+
+  @Prop({ type: String, select: false })
+  mercadoPagoPreferenceRequestId?: string;
+
   @Prop({ required: true, type: ShippingAddressSchema })
   shippingAddress: ShippingAddress;
 }

@@ -4,7 +4,7 @@ import type { ShippingOptionId } from './shipping';
 export interface OrderModel {
   shippingOption?: ShippingOptionId;
   id: string;
-  mercadoPagoOrderId?: string;
+  mercadoPagoPreferenceId?: string;
   userId: string;
   customerName: string;
   items: OrderItemModel[];

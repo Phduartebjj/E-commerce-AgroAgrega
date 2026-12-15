@@ -83,7 +83,9 @@ describe('Format fields', () => {
   });
 
   it('não pode aceitar imagens maiores que 200kb', () => {
-    const largeImage = 'data:image/jpeg;base64,' + 'a'.repeat(200 * 1024 + 1);
+    const imageBytes = Buffer.alloc(200 * 1024 + 1);
+    imageBytes.set([0xff, 0xd8, 0xff]);
+    const largeImage = `data:image/jpeg;base64,${imageBytes.toString('base64')}`;
     const doc = new UserModel({
       avatarPhoto: largeImage,
       name: 'Lorran',
