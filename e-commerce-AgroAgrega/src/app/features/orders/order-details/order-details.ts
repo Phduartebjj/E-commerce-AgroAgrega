@@ -4,8 +4,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, catchError, finalize } from 'rxjs';
 
-import { OrderService } from '@core/services/order/order.service';
 import { OrdersApiService } from '@core/services/order/orders-api.service';
+import { getApiErrorMessage } from '@core/utils/api-error-message';
 import { OrderModel, OrderStatus } from '@models/order';
 import { PrecoFormatadoPipe } from '@shared/pipes/preco-formatado-pipe';
 import { ReceiptService } from '@core/services/receipt/receipt';
@@ -20,7 +20,6 @@ import { OrderDetailsCard } from './order-details-card/order-details-card';
 })
 export class OrderDetails {
   private readonly route = inject(ActivatedRoute);
-  private readonly orderService = inject(OrderService);
   private readonly ordersApiService = inject(OrdersApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly platformId = inject(PLATFORM_ID);
@@ -28,13 +27,9 @@ export class OrderDetails {
   readonly receiptService = inject(ReceiptService);
   readonly orderId = this.route.snapshot.paramMap.get('id');
 
-  private readonly localOrder = computed(() =>
-    this.orderId ? this.orderService.getOrderById(this.orderId) : undefined,
-  );
-
   private readonly apiOrder = signal<OrderModel | null>(null);
 
-  readonly order = computed(() => this.localOrder() ?? this.apiOrder() ?? undefined);
+  readonly order = computed(() => this.apiOrder() ?? undefined);
 
   readonly loading = signal(false);
   readonly cancelling = signal(false);
@@ -53,10 +48,6 @@ export class OrderDetails {
       return;
     }
 
-    // Pedidos antigos de demonstração continuam usando o serviço local.
-    if (this.localOrder()) {
-      return;
-    }
 
     // Só IDs MongoDB válidos podem ser consultados na API.
     if (!/^[0-9a-fA-F]{24}$/.test(this.orderId)) {
@@ -88,11 +79,6 @@ export class OrderDetails {
 
     this.actionError.set('');
 
-    // Pedidos locais permanecem sob responsabilidade do OrderService.
-    if (this.localOrder()) {
-      this.orderService.cancelOrder(orderId);
-      return;
-    }
 
     this.cancelling.set(true);
 
@@ -127,9 +113,12 @@ export class OrderDetails {
     this.ordersApiService
       .getOrderById(id)
       .pipe(
-        catchError(() => {
+        catchError((error: unknown) => {
           this.error.set(
-            'Não foi possível carregar este pedido. Verifique se ele existe e pertence à sua conta.',
+            getApiErrorMessage(
+              error,
+              'Não foi possível carregar este pedido. Verifique se ele existe e pertence à sua conta.',
+            ),
           );
 
           return EMPTY;
@@ -141,26 +130,4 @@ export class OrderDetails {
         this.apiOrder.set(order);
       });
   }
-}
-
-function getApiErrorMessage(error: unknown, fallback: string): string {
-  if (typeof error !== 'object' || error === null || !('error' in error)) {
-    return fallback;
-  }
-
-  const response = error.error;
-
-  if (typeof response !== 'object' || response === null) {
-    return fallback;
-  }
-
-  const nestedError = 'error' in response ? response.error : undefined;
-  const directMessage = 'message' in response ? response.message : undefined;
-
-  const message =
-    typeof nestedError === 'object' && nestedError !== null && 'message' in nestedError
-      ? nestedError.message
-      : directMessage;
-
-  return typeof message === 'string' && message.trim() ? message : fallback;
 }
