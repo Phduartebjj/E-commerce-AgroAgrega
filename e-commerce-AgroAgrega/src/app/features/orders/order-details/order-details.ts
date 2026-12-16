@@ -1,10 +1,16 @@
-import { DatePipe } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { OrderService } from '@core/services/order/order.service';
+import { EMPTY, catchError, finalize } from 'rxjs';
+
+import { OrdersApiService } from '@core/services/order/orders-api.service';
+import { getApiErrorMessage } from '@core/utils/api-error-message';
+import { OrderModel, OrderStatus } from '@models/order';
 import { PrecoFormatadoPipe } from '@shared/pipes/preco-formatado-pipe';
-import { OrderDetailsCard } from './order-details-card/order-details-card';
 import { ReceiptService } from '@core/services/receipt/receipt';
+
+import { OrderDetailsCard } from './order-details-card/order-details-card';
 
 @Component({
   selector: 'app-order-details',
@@ -13,9 +19,48 @@ import { ReceiptService } from '@core/services/receipt/receipt';
   styleUrl: './order-details.css',
 })
 export class OrderDetails {
-  receiptService = inject(ReceiptService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly ordersApiService = inject(OrdersApiService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly platformId = inject(PLATFORM_ID);
 
-  generateReceipt() {
+  readonly receiptService = inject(ReceiptService);
+  readonly orderId = this.route.snapshot.paramMap.get('id');
+
+  private readonly apiOrder = signal<OrderModel | null>(null);
+
+  readonly order = computed(() => this.apiOrder() ?? undefined);
+
+  readonly loading = signal(false);
+  readonly cancelling = signal(false);
+  readonly error = signal('');
+  readonly actionError = signal('');
+
+  readonly canCancel = computed(() => {
+    const status = this.order()?.status;
+
+    return status === OrderStatus.Pending;
+  });
+
+  constructor() {
+    if (!this.orderId) {
+      this.error.set('Identificador do pedido não informado.');
+      return;
+    }
+
+
+    // Só IDs MongoDB válidos podem ser consultados na API.
+    if (!/^[0-9a-fA-F]{24}$/.test(this.orderId)) {
+      this.error.set('Pedido não encontrado.');
+      return;
+    }
+
+    if (isPlatformBrowser(this.platformId)) {
+      this.loadRemoteOrder();
+    }
+  }
+
+  generateReceipt(): void {
     const order = this.order();
 
     if (!order) {
@@ -25,21 +70,64 @@ export class OrderDetails {
     this.receiptService.generateReceipt(order);
   }
 
-  cancelOrder(orderId: string) {
-    this.OrderService.cancelOrder(orderId);
-  }
+  cancelOrder(orderId: string): void {
+    const currentOrder = this.order();
 
-  private readonly route = inject(ActivatedRoute);
-
-  private readonly OrderService = inject(OrderService);
-
-  readonly orderId = this.route.snapshot.paramMap.get('id');
-
-  readonly order = computed(() => {
-    if (!this.orderId) {
-      return undefined;
+    if (!currentOrder || currentOrder.id !== orderId || !this.canCancel() || this.cancelling()) {
+      return;
     }
 
-    return this.OrderService.getOrderById(this.orderId);
-  });
+    this.actionError.set('');
+
+
+    this.cancelling.set(true);
+
+    this.ordersApiService
+      .cancelOrder(orderId)
+      .pipe(
+        catchError((error: unknown) => {
+          this.actionError.set(
+            getApiErrorMessage(error, 'Não foi possível cancelar o pedido. Tente novamente.'),
+          );
+
+          return EMPTY;
+        }),
+        finalize(() => this.cancelling.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((updatedOrder) => {
+        this.apiOrder.set(updatedOrder);
+      });
+  }
+
+  private loadRemoteOrder(): void {
+    const id = this.orderId;
+
+    if (!id) {
+      return;
+    }
+
+    this.loading.set(true);
+    this.error.set('');
+
+    this.ordersApiService
+      .getOrderById(id)
+      .pipe(
+        catchError((error: unknown) => {
+          this.error.set(
+            getApiErrorMessage(
+              error,
+              'Não foi possível carregar este pedido. Verifique se ele existe e pertence à sua conta.',
+            ),
+          );
+
+          return EMPTY;
+        }),
+        finalize(() => this.loading.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((order) => {
+        this.apiOrder.set(order);
+      });
+  }
 }
