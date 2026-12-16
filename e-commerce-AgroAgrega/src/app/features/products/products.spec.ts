@@ -1,3 +1,4 @@
+import { apiProduct } from '@mocks/product-fixtures';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -26,6 +27,10 @@ describe('ProductsComponent', () => {
     }).compileComponents();
 
     const productService = TestBed.inject(ProductService);
+    const items = Array.from({ length: 52 }, (_, i) => apiProduct(i));
+    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products')).flush({
+      success: true, data: { items, total: items.length, page: 1, limit: 100 },
+    });
     vi.spyOn(productService, 'getCatalog').mockImplementation((query: ProductCatalogQuery) => {
       const allProducts = [...productService.getProducts()()].sort(
         (first, second) =>

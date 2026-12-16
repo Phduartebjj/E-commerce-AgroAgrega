@@ -1,3 +1,6 @@
+import { signal } from '@angular/core';
+import { ProductService } from '@core/services/product/product.service';
+import { assistantProducts } from './assistant-products.fixture';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
@@ -22,6 +25,7 @@ describe('StoreAssistant', () => {
       imports: [StoreAssistant],
       providers: [provideRouter([])],
     }).compileComponents();
+    vi.spyOn(TestBed.inject(ProductService), 'getProducts').mockReturnValue(signal(assistantProducts));
     fixture = TestBed.createComponent(StoreAssistant);
     component = fixture.componentInstance;
     cart = TestBed.inject(Cart);
@@ -403,7 +407,7 @@ describe('StoreAssistant', () => {
     });
 
     it('usa o produto aberto na página quando não há uma busca anterior', () => {
-      vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue('/products/1dsoifjasdf-1234-5678-90ab-cdefghijklmn');
+      vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue('/products/station');
       const reply = ask('Quanto fica no Pix?');
       expect(reply.products?.[0].title).toContain('Estação Meteorológica');
       expect(reply.text).toContain('10x');
