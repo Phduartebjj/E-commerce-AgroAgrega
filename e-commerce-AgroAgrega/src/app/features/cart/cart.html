@@ -19,7 +19,11 @@
     <p role="alert">Não foi possível sincronizar o carrinho. Confira sua conexão e sua sessão. As alterações podem não aparecer em outro navegador.</p>
   }
 
-  @if (isEmpty()) {
+  @if (productService.catalogError(); as error) {
+    <p role="alert">{{ error }}</p>
+  } @else if (productService.catalogLoading()) {
+    <p role="status">Carregando produtos...</p>
+  } @else if (isEmpty()) {
     <section class="empty-cart" aria-labelledby="empty-cart-title">
       <span class="empty-cart__icon" aria-hidden="true"></span>
       <h2 id="empty-cart-title">Seu carrinho está vazio</h2>

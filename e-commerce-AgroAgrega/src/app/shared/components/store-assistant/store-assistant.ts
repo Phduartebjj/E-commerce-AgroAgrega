@@ -453,7 +453,21 @@ export class StoreAssistant {
   readonly installmentPrice = calculateInstallmentPrice;
 
   private respond(message: string): void {
-    if (detectAssistantShoppingPlan(message)) {
+    const intent = interpretAssistantMessage(message);
+    const shoppingPlan = detectAssistantShoppingPlan(message);
+    const needsCatalog = shoppingPlan || [
+      'search', 'recommend', 'offers', 'popular', 'counts', 'more', 'select', 'compare',
+      'payment', 'shipping', 'explain', 'details', 'add',
+    ].includes(intent.type);
+    if (needsCatalog && (this.productService.catalogError() || this.productService.catalogLoading())) {
+      this.append({
+        role: 'assistant',
+        text: this.productService.catalogError() || 'Ainda estou carregando os produtos. Tente novamente em instantes.',
+        link: { label: 'Ver catálogo', path: '/products' },
+      });
+      return;
+    }
+    if (shoppingPlan) {
       this.pendingProductAction = undefined;
       this.pendingQuestion = undefined;
       const plan = buildAssistantShoppingPlan(this.products(), message, this.lastCatalogRequest);
@@ -483,7 +497,6 @@ export class StoreAssistant {
       else this.summarizeCart(message);
       return;
     }
-    const intent = interpretAssistantMessage(message);
     const products = this.products();
     const followUp = intent.type === 'select' || (intent.type === 'search' &&
       !/^(?:buscar|busque|procure|pesquise|quero|agora|mostre)\b/.test(normalizeAssistantText(message)));

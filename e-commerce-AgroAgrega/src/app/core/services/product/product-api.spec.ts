@@ -262,16 +262,23 @@ describe('ProductService API', () => {
     }));
   });
 
-  it('propaga erros da listagem e do detalhe mesmo com o sinal preenchido', () => {
+  it('propaga o erro de uma consulta e limpa o catálogo indisponível', () => {
     const error = vi.fn();
     service.getCatalog(query).subscribe({ error });
     httpTesting.expectOne(req => req.url === `${environment.apiUrl}/products`)
       .flush({}, { status: 503, statusText: 'Service Unavailable' });
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ status: 503 }));
+    expect(service.getProducts()()).toEqual([]);
+  });
+
+  it('não usa o produto em memória quando o detalhe falha por erro de rede', () => {
+    expect(service.getProductById(apiProduct.id)).toBeDefined();
+    const error = vi.fn();
     service.getProductDetails(apiProduct.id).subscribe({ error });
     httpTesting.expectOne(`${environment.apiUrl}/products/${apiProduct.id}`)
       .error(new ProgressEvent('error'));
-    expect(error).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 503 }));
-    expect(error).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: 0 }));
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ status: 0 }));
+    expect(service.getProducts()()).toEqual([]);
   });
 
   it('não substitui erros 4xx da API por produtos locais', () => {
@@ -289,6 +296,8 @@ describe('ProductService API', () => {
     );
 
     expect(status).toBe(404);
+    expect(service.getProducts()()).toHaveLength(1);
+    expect(service.catalogError()).toBe('');
   });
 
   it('mantém o catálogo vazio durante a pré-renderização sem requisitar a API', () => {
