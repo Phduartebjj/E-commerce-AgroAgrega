@@ -114,6 +114,32 @@ describe('TokenAuth', () => {
     expect(service.getUser()).toEqual(apiUser);
   });
 
+  it('atualiza o Access Token sem alterar o armazenamento temporário', () => {
+    const expiredToken = createAccessToken(Math.floor(Date.now() / 1000) - 10);
+    const renewedToken = createAccessToken(Math.floor(Date.now() / 1000) + 3600);
+    const updatedUser = { ...apiUser, name: 'Cliente Atualizado' };
+
+    service.setApiSession(expiredToken, apiUser, false);
+    service.updateApiSession(renewedToken, updatedUser);
+
+    expect(sessionStorage.getItem('auth_access_token')).toBe(renewedToken);
+    expect(sessionStorage.getItem('auth_user')).toBe(JSON.stringify(updatedUser));
+    expect(localStorage.getItem('auth_access_token')).toBeNull();
+    expect(service.checkToken()).toBe(true);
+  });
+
+  it('atualiza o Access Token sem alterar o armazenamento persistente', () => {
+    const expiredToken = createAccessToken(Math.floor(Date.now() / 1000) - 10);
+    const renewedToken = createAccessToken(Math.floor(Date.now() / 1000) + 3600);
+
+    service.setApiSession(expiredToken, apiUser, true);
+    service.updateApiSession(renewedToken, apiUser);
+
+    expect(localStorage.getItem('auth_access_token')).toBe(renewedToken);
+    expect(sessionStorage.getItem('auth_access_token')).toBeNull();
+    expect(service.checkToken()).toBe(true);
+  });
+
   it('deve rejeitar uma sessão com JWT expirado', () => {
     const expiredToken = createAccessToken(Math.floor(Date.now() / 1000) - 3600);
 

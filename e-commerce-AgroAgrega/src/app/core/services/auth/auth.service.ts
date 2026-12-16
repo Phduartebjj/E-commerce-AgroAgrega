@@ -1,15 +1,33 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { StorageService } from './storage.service';
-import { TokenAuth } from './token.service';
+import {
+  EMPTY,
+  Observable,
+  catchError,
+  finalize,
+  map,
+  of,
+  shareReplay,
+  switchMap,
+} from 'rxjs';
+
 import { ServiceResponse } from '@models/serviceResponse';
 import type { ApiUserModel } from '@models/user';
+
+import { AuthApiService } from './auth-api.service';
+import { StorageService } from './storage.service';
+import { TokenAuth } from './token.service';
 
 @Injectable({
   providedIn: 'root',
 })
 export class Auth {
-  private Storage = inject(StorageService);
-  private Token = inject(TokenAuth);
+  private readonly Storage = inject(StorageService);
+  private readonly Token = inject(TokenAuth);
+  private readonly AuthApi = inject(AuthApiService);
+
+  private refreshRequest$: Observable<boolean> | null = null;
+  private sessionVersion = 0;
 
   readonly currentUserId = signal<string | null>(this.getInitialUserId());
 
@@ -22,14 +40,67 @@ export class Auth {
     return this.Token.checkToken();
   }
 
-  public setApiSession(accessToken: string, user: ApiUserModel, rememberUser = false): void {
+  ensureSession(): Observable<boolean> {
+    if (this.isLoggedIn()) {
+      return of(true);
+    }
+
+    return this.refreshSession();
+  }
+
+  refreshSession(): Observable<boolean> {
+    if (this.refreshRequest$) {
+      return this.refreshRequest$;
+    }
+
+    if (!this.Token.hasApiSession()) {
+      return of(false);
+    }
+
+    const requestVersion = this.sessionVersion;
+
+    this.refreshRequest$ = this.AuthApi.refresh().pipe(
+      map(({ data }) => {
+        if (requestVersion !== this.sessionVersion) {
+          return false;
+        }
+
+        this.Token.updateApiSession(data.accessToken, data.user);
+        this.currentUserId.set(data.user.id);
+        return true;
+      }),
+      catchError((error: unknown) => {
+        if (
+          requestVersion === this.sessionVersion &&
+          error instanceof HttpErrorResponse &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          this.clearLocalSession();
+        }
+
+        return of(false);
+      }),
+      finalize(() => {
+        this.refreshRequest$ = null;
+      }),
+      shareReplay({ bufferSize: 1, refCount: false }),
+    );
+
+    return this.refreshRequest$;
+  }
+
+  public setApiSession(
+    accessToken: string,
+    user: ApiUserModel,
+    rememberUser = false,
+  ): void {
+    this.sessionVersion += 1;
     this.Token.setApiSession(accessToken, user, rememberUser);
     this.currentUserId.set(user.id);
   }
 
   updateEmail(newEmail: string): ServiceResponse {
-    const response = this.Storage.updateEmailUser(this.getId(), newEmail);
-    return response;
+    return this.Storage.updateEmailUser(this.getId(), newEmail);
   }
 
   deleteAccount(id: string): void {
@@ -59,6 +130,25 @@ export class Auth {
   }
 
   logout(): void {
+    const pendingRefresh = this.refreshRequest$;
+    const shouldLogoutRemotely =
+      this.Token.hasApiSession() || pendingRefresh !== null;
+
+    this.clearLocalSession();
+
+    if (!shouldLogoutRemotely) {
+      return;
+    }
+
+    const logoutRequest = pendingRefresh
+      ? pendingRefresh.pipe(switchMap(() => this.AuthApi.logout()))
+      : this.AuthApi.logout();
+
+    logoutRequest.pipe(catchError(() => EMPTY)).subscribe();
+  }
+
+  private clearLocalSession(): void {
+    this.sessionVersion += 1;
     this.Token.deleteToken();
     this.currentUserId.set(null);
   }

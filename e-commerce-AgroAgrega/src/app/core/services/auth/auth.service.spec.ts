@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, it, expect, vi } from 'vitest';
 import { Auth } from './auth.service';
+import { AuthApiService } from './auth-api.service';
 import { StorageService } from './storage.service';
 import { TokenAuth } from './token.service';
 
@@ -19,12 +20,15 @@ describe('Teste de autenticação', () => {
       checkToken: vi.fn().mockReturnValue(true),
       setToken: vi.fn(),
       deleteToken: vi.fn(),
+      hasApiSession: vi.fn().mockReturnValue(false),
     };
     TestBed.configureTestingModule({
       providers: [
         Auth,
         { provide: StorageService, useValue: storageMock },
         { provide: TokenAuth, useValue: tokenMock },
+        { provide: AuthApiService, useValue: { refresh: vi.fn(), logout: vi.fn() } },
+        { provide: AuthApiService, useValue: { refresh: vi.fn(), logout: vi.fn() } },
       ],
     });
     const auth = TestBed.inject(Auth);
@@ -48,6 +52,8 @@ describe('Teste de autenticação', () => {
         Auth,
         { provide: StorageService, useValue: {} },
         { provide: TokenAuth, useValue: tokenMock },
+        { provide: AuthApiService, useValue: { refresh: vi.fn(), logout: vi.fn() } },
+        { provide: AuthApiService, useValue: { refresh: vi.fn(), logout: vi.fn() } },
       ],
     });
 
@@ -66,6 +72,7 @@ it('deve registrar uma sessão autenticada pela API', () => {
       Auth,
       { provide: StorageService, useValue: {} },
       { provide: TokenAuth, useValue: tokenMock },
+        { provide: AuthApiService, useValue: { refresh: vi.fn(), logout: vi.fn() } },
     ],
   });
 

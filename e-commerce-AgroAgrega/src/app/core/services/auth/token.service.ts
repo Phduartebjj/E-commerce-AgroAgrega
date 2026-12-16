@@ -168,6 +168,26 @@ export class TokenAuth {
     storage.setItem(this.apiUserKey, JSON.stringify(user));
   }
 
+  updateApiSession(accessToken: string, user: ApiUserModel): void {
+    if (!this.browser) return;
+
+    const storage =
+      localStorage.getItem(this.apiTokenKey) !== null
+        ? localStorage
+        : sessionStorage;
+
+    storage.setItem(this.apiTokenKey, accessToken);
+    storage.setItem(this.apiUserKey, JSON.stringify(user));
+  }
+
+  hasApiSession(): boolean {
+    return (
+      this.browser &&
+      this.getAccessToken() !== null &&
+      this.getUser() !== null
+    );
+  }
+
   private clearApiSession(): void {
     if (!this.browser) return;
 
