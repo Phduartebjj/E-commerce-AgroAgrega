@@ -148,6 +148,17 @@ export class User {
   })
   passwordReset?: PasswordReset;
 
+  @Prop({
+    type: String,
+    required: false,
+    select: false,
+    match: /^[a-f0-9]{64}$/,
+  })
+  refreshTokenHash?: string;
+
+  @Prop({ type: Date, required: false, select: false })
+  refreshTokenExpiresAt?: Date;
+
   @Prop({ type: String, default: 'USER', enum: USER_ROLES })
   role: UserRole;
 
