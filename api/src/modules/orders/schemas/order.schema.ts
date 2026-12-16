@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { SchemaTypes, Types } from 'mongoose';
 
 export const PAYMENT_METHODS = [
   'PIX',
@@ -33,10 +33,10 @@ const centsProp = {
 
 @Schema({ _id: false })
 export class OrderItem {
-  @Prop({ required: true, type: Types.ObjectId, ref: 'Product' })
+  @Prop({ required: true, type: SchemaTypes.ObjectId, ref: 'Product' })
   productId: Types.ObjectId;
 
-  @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
+  @Prop({ required: true, type: SchemaTypes.ObjectId, ref: 'User' })
   sellerId: Types.ObjectId;
   @Prop({ required: true, type: String, trim: true })
   title: string;
@@ -94,7 +94,7 @@ export const ShippingAddressSchema =
 
 @Schema({ timestamps: true })
 export class Order {
-  @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
+  @Prop({ required: true, type: SchemaTypes.ObjectId, ref: 'User' })
   userId: Types.ObjectId;
 
   @Prop({ required: true, enum: SHIPPING_OPTIONS, type: String, default: 'economic' })

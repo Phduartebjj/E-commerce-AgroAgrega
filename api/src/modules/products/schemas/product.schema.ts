@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { SchemaTypes, Types } from 'mongoose';
 
 export const PRODUCT_CATEGORIES = [
   'Agricultura de Precisão',
@@ -140,7 +140,7 @@ export class Product {
   @Prop({ type: FlashOfferSchema, required: false })
   flashOffer?: FlashOffer;
 
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true })
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'User', required: true })
   sellerId: Types.ObjectId;
 
   @Prop({
