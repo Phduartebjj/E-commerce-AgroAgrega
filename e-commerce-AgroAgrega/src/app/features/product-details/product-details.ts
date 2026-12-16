@@ -606,20 +606,8 @@ export class ProductDetails implements OnInit {
       return;
     }
 
-    const review: ProductReview = {
-      author: this.auth.getName() || 'Cliente AgroAgrega',
-      stars: this.selectedRating,
-      text,
-      createdAt: new Date().toLocaleDateString('pt-BR'),
-      verified: false,
-    };
-
-    this.reviews.unshift(review);
-    this.submittedReviewCount += 1;
-    this.productService.addReview(this.product.id, review);
-    this.selectedRating = 0;
-    this.reviewText = '';
-    this.reviewFeedback = 'Avaliação salva neste navegador.';
+    // Reviews only exist when the API saves them; nothing is kept in the browser.
+    this.reviewFeedback = 'Não foi possível enviar sua avaliação para este produto.';
   }
 
   submitQuestion(): void {
@@ -659,20 +647,8 @@ export class ProductDetails implements OnInit {
       return;
     }
 
-    const entry = {
-      question,
-      answer: 'Pergunta salva neste navegador. Para obter uma orientação técnica, fale com o suporte especializado ou consulte o fabricante.',
-    };
-    this.questions.unshift(entry);
-    this.openQuestionIndex = 0;
-    try {
-      const saved = this.readSavedQuestions();
-      localStorage.setItem(this.questionStorageKey, JSON.stringify([entry, ...saved].slice(0, 30)));
-      this.questionFeedback = 'Pergunta salva neste navegador.';
-    } catch {
-      this.questionFeedback = 'Pergunta adicionada nesta sessão. O navegador não permitiu salvá-la.';
-    }
-    this.questionText = '';
+    // Questions only exist when the API saves them; nothing is kept in the browser.
+    this.questionFeedback = 'Não foi possível enviar sua pergunta para este produto.';
   }
 
   get reviewAverage(): number {
@@ -852,7 +828,7 @@ export class ProductDetails implements OnInit {
         answer: this.categoryProfile.care,
       },
     ];
-    this.questions = [...this.readSavedQuestions(), ...commonQuestions];
+    this.questions = commonQuestions;
     this.questionTotal = this.questions.length;
   }
 
@@ -934,20 +910,6 @@ export class ProductDetails implements OnInit {
       if (error.status === 401) return 'Entre na sua conta para continuar.';
     }
     return error instanceof Error ? error.message : fallback;
-  }
-
-  private get questionStorageKey(): string {
-    return `agroagrega-product-questions:${this.product?.id ?? ''}`;
-  }
-
-  private readSavedQuestions(): ProductQuestion[] {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(this.questionStorageKey) ?? '[]');
-      if (!Array.isArray(saved)) return [];
-      return saved.filter((entry): entry is ProductQuestion => typeof entry?.question === 'string' && typeof entry?.answer === 'string').slice(0, 30);
-    } catch {
-      return [];
-    }
   }
 
   private showCartNotification(): void {

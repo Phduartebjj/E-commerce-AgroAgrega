@@ -1,7 +1,7 @@
 import { Component, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { catchError, finalize, of } from 'rxjs';
 import { CATALOG_ERROR, ProductService } from '@core/services/product/product.service';
 import { ProductCategory, ProductModel } from '@models/product';
@@ -46,7 +46,7 @@ export interface AdminClient {
 @Component({
   selector: 'app-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './admin.html',
   styleUrl: './admin.css',
 })
@@ -87,10 +87,6 @@ export class AdminComponent implements OnInit {
   editStorePhone = signal<string>('');
   editStoreCity = signal<string>('');
 
-  showPasswordModal = signal<boolean>(false);
-  currentPassword = signal<string>('');
-  newPassword = signal<string>('');
-  confirmPassword = signal<string>('');
 
   filteredOrders = computed(() => {
     const term = this.searchTerm().toLowerCase();
@@ -464,48 +460,6 @@ export class AdminComponent implements OnInit {
     );
     this.showProfileModal.set(false);
     alert('✅ Perfil atualizado com sucesso!');
-  }
-
-  openPasswordModal(): void {
-    this.currentPassword.set('');
-    this.newPassword.set('');
-    this.confirmPassword.set('');
-    this.showPasswordModal.set(true);
-  }
-
-  closePasswordModal(): void {
-    this.showPasswordModal.set(false);
-  }
-
-  savePassword(): void {
-    const senhaAtual = this.currentPassword().trim();
-    const novaSenha = this.newPassword().trim();
-    const confirmacao = this.confirmPassword().trim();
-
-    if (!senhaAtual || !novaSenha || !confirmacao) {
-      alert('Preencha a senha atual, a nova senha e a confirmação.');
-      return;
-    }
-
-    if (novaSenha.length < 6) {
-      alert('A nova senha deve ter pelo menos 6 caracteres.');
-      return;
-    }
-
-    if (novaSenha !== confirmacao) {
-      alert('A confirmação da nova senha não confere.');
-      return;
-    }
-
-    if (!this.authAdminService.changePassword(senhaAtual, novaSenha)) {
-      alert(
-        'A alteração de senha pelo painel ainda não está integrada à API. Use a recuperação de senha da conta administrativa.',
-      );
-      return;
-    }
-
-    this.showPasswordModal.set(false);
-    alert('✅ Senha alterada com sucesso!');
   }
 
   clearHistory(): void {

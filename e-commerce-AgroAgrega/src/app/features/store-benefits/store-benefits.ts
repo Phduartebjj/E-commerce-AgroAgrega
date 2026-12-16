@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { COUPONS } from '@core/data/coupons';
 import { Auth } from '@core/services/auth/auth.service';
+import { AgroPlusApi } from '@core/services/agro-plus/agro-plus-api.service';
 import { Cart } from '@core/services/cart/cart.service';
 import { CouponService, getCouponValidationMessage } from '@core/services/coupon/coupon.service';
 import { CouponModel } from '@models/coupon';
@@ -38,6 +39,8 @@ export class StoreBenefitsComponent {
   private readonly cart = inject(Cart);
   readonly auth = inject(Auth);
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly agroPlusApi = inject(AgroPlusApi);
+  readonly agroPlusLoading = signal(false);
 
   readonly mode = (this.route.snapshot.data['storeBenefitMode'] ?? 'coupons') as StoreBenefitMode;
   readonly couponCatalog = inject(CouponService);
@@ -252,7 +255,7 @@ export class StoreBenefitsComponent {
   }
 
   constructor() {
-    this.agroPlusActive.set(this.readAgroPlusMembership());
+    this.loadAgroPlusMembership();
     effect(() => {
       this.couponCatalog.day();
       this.expandedCouponCode.set(null);
@@ -388,19 +391,21 @@ export class StoreBenefitsComponent {
       return;
     }
 
-    const userId = this.auth.currentUserId() || this.auth.getId();
-
-    if (!userId) {
-      this.router.navigate(['/login']);
-      return;
-    }
-
-    if (isPlatformBrowser(this.platformId)) {
-      localStorage.setItem(this.membershipKey(userId), 'active');
-    }
-
-    this.agroPlusActive.set(true);
-    this.feedbackMessage.set('Assinatura Agro+ ativada. Seu cupom exclusivo já está disponível.');
+    if (this.agroPlusLoading()) return;
+    this.agroPlusLoading.set(true);
+    this.agroPlusApi.activate().subscribe({
+      next: ({ active }) => {
+        this.agroPlusLoading.set(false);
+        this.agroPlusActive.set(active);
+        this.feedbackMessage.set(
+          'Assinatura Agro+ ativada. Seu cupom exclusivo já está disponível.',
+        );
+      },
+      error: () => {
+        this.agroPlusLoading.set(false);
+        this.feedbackMessage.set('Não foi possível ativar o Agro+ agora. Tente novamente.');
+      },
+    });
   }
 
   applyAgroPlusCoupon(): void {
@@ -458,17 +463,14 @@ export class StoreBenefitsComponent {
     }).format(value);
   }
 
-  private readAgroPlusMembership(): boolean {
-    if (!isPlatformBrowser(this.platformId) || !this.auth.isLoggedIn()) {
-      return false;
-    }
+  /** Agro+ lives on the user in the API; the browser keeps no copy. */
+  private loadAgroPlusMembership(): void {
+    if (!isPlatformBrowser(this.platformId) || !this.auth.isLoggedIn()) return;
 
-    const userId = this.auth.currentUserId() || this.auth.getId();
-    return Boolean(userId && localStorage.getItem(this.membershipKey(userId)) === 'active');
-  }
-
-  private membershipKey(userId: string): string {
-    return `agro-plus-membership-${userId}`;
+    this.agroPlusApi.status().subscribe({
+      next: (active) => this.agroPlusActive.set(active),
+      error: () => this.agroPlusActive.set(false),
+    });
   }
 
   private couponCategories(coupon: CouponModel): CouponFilter[] {

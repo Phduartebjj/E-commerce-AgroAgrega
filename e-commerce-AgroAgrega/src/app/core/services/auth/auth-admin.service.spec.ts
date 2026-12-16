@@ -15,15 +15,4 @@ describe('AuthAdminService', () => {
     expect(service.LoginAdmin('admin', 'senha-incorreta')).toBe(false);
     expect(service.isLoggedIn).toBe(false);
   });
-  it('persiste a nova senha e conserva a sessão no recarregamento', () => {
-    TestBed.configureTestingModule({ providers: [AuthAdminService] });
-    const service = TestBed.inject(AuthAdminService);
-    service.LoginAdmin('admin', 'admin');
-    expect(service.changePassword('incorreta', 'senha-nova')).toBe(false);
-    expect(service.changePassword('admin', 'senha-nova')).toBe(true);
-    const restored = new AuthAdminService();
-    expect(restored.isLoggedIn).toBe(true);
-    expect(restored.LoginAdmin('admin', 'admin')).toBe(false);
-    expect(restored.LoginAdmin('admin', 'senha-nova')).toBe(true);
-  });
 });

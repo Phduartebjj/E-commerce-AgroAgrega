@@ -269,6 +269,7 @@
             <button
               class="plus-button plus-button--lime"
               type="button"
+              [disabled]="agroPlusLoading()"
               (click)="activateAgroPlus()"
             >
               Quero ser Agro+ <span aria-hidden="true">→</span>
@@ -472,6 +473,7 @@
             <button
               type="button"
               class="plus-button plus-button--lime"
+              [disabled]="agroPlusLoading()"
               (click)="activateAgroPlus()"
             >
               Quero ser Agro+ <span aria-hidden="true">→</span>
