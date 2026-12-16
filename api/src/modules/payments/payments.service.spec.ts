@@ -7,13 +7,13 @@ import { PaymentsService } from './payments.service.js';
 
 const { createPreference } = vi.hoisted(() => ({ createPreference: vi.fn() }));
 vi.mock('mercadopago', () => ({
-  MercadoPagoConfig: class { constructor(_config: { accessToken: string }) {} },
+  MercadoPagoConfig: class { constructor(_config: { accessToken: string }) { } },
   Preference: class { create(options: unknown) { return createPreference(options); } },
 }));
 const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
 const ownerId = '665f1a2b3c4d5e6f7a8b9c0e';
 const initPoint = 'https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=123';
-function harness(initial?: Record<string, unknown> | null, token = 'token', failSave = false, apiPublicUrl?: string) {
+function harness(initial?: Record<string, unknown> | null, token = 'token', failSave = false, apiPublicUrl?: string, frontendPublicUrl?: string) {
   let order: Record<string, unknown> | null = initial === undefined ? {
     _id: new Types.ObjectId(orderId), userId: new Types.ObjectId(ownerId),
     status: 'PENDING', totalCents: 73982,
@@ -41,7 +41,7 @@ function harness(initial?: Record<string, unknown> | null, token = 'token', fail
   }));
   const model = { findOne, findOneAndUpdate, updateOne } as unknown as Model<Order>;
   const config = {
-    get: vi.fn((key: string) => key === 'MP_ACCESS_TOKEN' ? token : key === 'API_PUBLIC_URL' ? apiPublicUrl : undefined),
+    get: vi.fn((key: string) => key === 'MP_ACCESS_TOKEN' ? token : key === 'API_PUBLIC_URL' ? apiPublicUrl : key === 'FRONTEND_PUBLIC_URL' ? frontendPublicUrl : undefined),
     getOrThrow: vi.fn(() => ['http://localhost:4200']),
   } as unknown as ConfigService<Env, true>;
   return { service: new PaymentsService(model, config), findOne, findOneAndUpdate, updateOne, getOrder: () => order };
@@ -79,6 +79,13 @@ describe('PaymentsService', () => {
     await harness(undefined, 'token', false, 'https://api.agroagrega.test').service.createPayment(orderId, ownerId);
     expect(createPreference.mock.calls[0][0].body.notification_url)
       .toBe('https://api.agroagrega.test/api/v1/payments/webhook');
+  });
+
+  it('keeps the site path in back_urls when FRONTEND_PUBLIC_URL is set', async () => {
+    await harness(undefined, 'token', false, undefined, 'https://user.github.io/E-commerce-AgroAgrega')
+      .service.createPayment(orderId, ownerId);
+    expect(createPreference.mock.calls[0][0].body.back_urls.success)
+      .toBe(`https://user.github.io/E-commerce-AgroAgrega/orders?payment=success&orderId=${orderId}`);
   });
 
   it('hides another user’s order and rejects ineligible or duplicate orders', async () => {
