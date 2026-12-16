@@ -11,6 +11,8 @@ const userId = '665f1a2b3c4d5e6f7a8b9c0e';
 const createdReview = {
   _id: { toString: () => '665f1a2b3c4d5e6f7a8b9c0f' },
   authorName: 'Maria Silva',
+  email: 'usuario@example.test',
+  cpf: '00000000000',
   stars: 5,
   text: 'Atendeu muito bem ao que eu precisava.',
   createdAt: new Date('2026-12-01T10:00:00.000Z'),

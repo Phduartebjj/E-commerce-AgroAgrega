@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { NotFoundException } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
@@ -145,14 +146,8 @@ describe('OrdersController (HTTP)', () => {
   });
 
   it.each([
-    [
-      'ObjectId inválido',
-      { ...validShippingQuote, productId: 'agro-013' },
-    ],
-    [
-      'preço enviado pelo cliente',
-      { ...validShippingQuote, priceCents: 1 },
-    ],
+    ['ObjectId inválido', { ...validShippingQuote, productId: 'agro-013' }],
+    ['preço enviado pelo cliente', { ...validShippingQuote, priceCents: 1 }],
     [
       'CEP de origem enviado pelo cliente',
       { ...validShippingQuote, originCep: '20211060' },
@@ -264,9 +259,7 @@ describe('OrdersController (HTTP)', () => {
   });
 
   it('rejeita listagem de pedidos sem autenticação', async () => {
-    await request(app.getHttpServer())
-      .get('/api/v1/orders')
-      .expect(401);
+    await request(app.getHttpServer()).get('/api/v1/orders').expect(401);
 
     expect(jwtService.verifyAsync).not.toHaveBeenCalled();
     expect(ordersService.findMyOrders).not.toHaveBeenCalled();
@@ -311,6 +304,25 @@ describe('OrdersController (HTTP)', () => {
     });
   });
 
+  it('retorna 404 quando B tenta consultar pedido de A pela rota HTTP', async () => {
+    const userBId = 'user-id-456';
+    const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
+
+    jwtService.verifyAsync.mockResolvedValue({ ...jwtPayload, sub: userBId });
+    ordersService.findMyOrderById.mockRejectedValue(
+      new NotFoundException('Pedido não encontrado.'),
+    );
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/orders/${orderId}`)
+      .set('Authorization', 'Bearer token-usuario-b')
+      .expect(404);
+
+    expect(ordersService.findMyOrderById).toHaveBeenCalledWith(
+      userBId,
+      orderId,
+    );
+  });
   it('rejeita ID inválido na consulta individual', async () => {
     await request(app.getHttpServer())
       .get('/api/v1/orders/id-invalido')
@@ -350,6 +362,22 @@ describe('OrdersController (HTTP)', () => {
     });
   });
 
+  it('retorna 404 quando B tenta cancelar pedido de A pela rota HTTP', async () => {
+    const userBId = 'user-id-456';
+    const orderId = '665f1a2b3c4d5e6f7a8b9c0d';
+
+    jwtService.verifyAsync.mockResolvedValue({ ...jwtPayload, sub: userBId });
+    ordersService.cancelOrder.mockRejectedValue(
+      new NotFoundException('Pedido não encontrado.'),
+    );
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/orders/${orderId}/cancel`)
+      .set('Authorization', 'Bearer token-usuario-b')
+      .expect(404);
+
+    expect(ordersService.cancelOrder).toHaveBeenCalledWith(userBId, orderId);
+  });
   it('rejeita ID inválido no cancelamento', async () => {
     await request(app.getHttpServer())
       .post('/api/v1/orders/id-invalido/cancel')
@@ -358,5 +386,4 @@ describe('OrdersController (HTTP)', () => {
 
     expect(ordersService.cancelOrder).not.toHaveBeenCalled();
   });
-
 });
