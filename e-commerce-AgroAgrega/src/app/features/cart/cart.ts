@@ -23,7 +23,8 @@ interface CartGroup {
 })
 export class CartComponent {
   private readonly cart = inject(Cart);
-  private readonly products = inject(ProductService).getProducts();
+  protected readonly productService = inject(ProductService);
+  private readonly products = this.productService.getProducts();
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly cartItems = this.cart.getCartItems();

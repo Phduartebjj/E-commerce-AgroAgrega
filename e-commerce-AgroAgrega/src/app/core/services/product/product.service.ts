@@ -13,7 +13,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Observable, catchError, expand, finalize, map, of, reduce, throwError } from 'rxjs';
+import { EMPTY, Observable, catchError, expand, finalize, map, of, reduce, tap, throwError } from 'rxjs';
 import { ProductCategory, ProductModel, ReviewModel } from '../../../models/product';
 import { environment } from '../../../../environments/environment';
 import type { ApiSuccessResponse } from '../../models/api-response.model';
@@ -55,7 +55,6 @@ export interface ProductCatalogResponse {
     maxPrice: number;
     categoryCounts: Record<string, number>;
   };
-  localFallback?: boolean;
 }
 
 export interface ProductReviewRecord {
@@ -173,12 +172,24 @@ export class ProductService {
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.catalogLoading.set(false)),
     ).subscribe({
-      next: (products) => this.baseProducts.set(products),
-      error: () => {
-        this.baseProducts.set([]);
-        this.catalogError.set(CATALOG_ERROR);
+      next: (products) => {
+        this.baseProducts.set(products);
+        this.catalogError.set('');
       },
+      error: () => this.clearCatalog(),
     });
+  }
+
+  private clearCatalog(): void {
+    this.baseProducts.set([]);
+    this.catalogError.set(CATALOG_ERROR);
+  }
+
+  private handleRequestError(error: unknown): void {
+    if (this.catalogLoading()) return; // The full reload handles its own errors.
+    // A rejected query or unknown product doesn't invalidate the rest of the catalog.
+    if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) return;
+    this.clearCatalog();
   }
 
   getProducts() {
@@ -221,6 +232,7 @@ export class ProductService {
     return this.http
       .get<ApiSuccessResponse<ProductApiList>>(`${environment.apiUrl}/products`, { params })
       .pipe(
+        tap({ error: (error) => this.handleRequestError(error) }),
         map((response) => {
           if (response?.success !== true || !response.data) {
             throw new Error('A API retornou uma lista de produtos inválida.');
@@ -250,6 +262,7 @@ export class ProductService {
         `${environment.apiUrl}/products/${encodeURIComponent(id)}`,
       )
       .pipe(
+        tap({ error: (error) => this.handleRequestError(error) }),
         map((response) => {
           if (response?.success !== true || !response.data) {
             throw new Error('A API retornou um produto inválido.');

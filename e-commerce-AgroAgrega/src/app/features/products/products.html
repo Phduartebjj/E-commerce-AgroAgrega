@@ -673,6 +673,8 @@
         </div>
         @if (catalogError()) {
           <p class="catalog-error" role="alert">{{ catalogError() }}</p>
+        } @else if (catalogLoading()) {
+          <p role="status">Carregando produtos...</p>
         }
 
         @if (offersOnly()) {
@@ -725,12 +727,14 @@
               ></app-product-card>
             }
           } @empty {
-            <div class="empty-products">
-              <span aria-hidden="true">⌕</span>
-              <h2>Nenhum produto corresponde aos filtros</h2>
-              <p>Tente uma busca diferente ou volte a visualizar todo o catálogo.</p>
-              <button type="button" (click)="clearFilters()">Limpar filtros</button>
-            </div>
+            @if (!catalogLoading() && !catalogError() && !showFeaturedProducts()) {
+              <div class="empty-products">
+                <span aria-hidden="true">⌕</span>
+                <h2>Nenhum produto corresponde aos filtros</h2>
+                <p>Tente uma busca diferente ou volte a visualizar todo o catálogo.</p>
+                <button type="button" (click)="clearFilters()">Limpar filtros</button>
+              </div>
+            }
           }
         </div>
 

@@ -1,4 +1,4 @@
-import { productsItems } from '../../../core/data/products';
+import { assistantProducts } from './assistant-products.fixture';
 import { findAssistantProducts, interpretAssistantMessage } from './assistant-intent';
 
 // Verifica a interpretação dos comandos enviados ao assistente da loja.
@@ -45,9 +45,9 @@ describe('assistant commands', () => {
   });
 
   it('matches products despite accents and plural words', () => {
-    expect(findAssistantProducts(productsItems, 'roçadeiras')[0].title).toContain('Roçadeira');
-    expect(findAssistantProducts(productsItems, 'sementes milho')[0].title).toContain('Sementes de milho');
-    expect(findAssistantProducts(productsItems, 'um produto desconhecido')).toEqual([]);
+    expect(findAssistantProducts(assistantProducts, 'roçadeiras')[0].title).toContain('Roçadeira');
+    expect(findAssistantProducts(assistantProducts, 'sementes milho')[0].title).toContain('Sementes de milho');
+    expect(findAssistantProducts(assistantProducts, 'um produto desconhecido')).toEqual([]);
   });
 
   it.each([
