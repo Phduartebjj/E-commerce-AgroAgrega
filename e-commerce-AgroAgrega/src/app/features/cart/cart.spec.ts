@@ -1,7 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { apiProduct } from '@mocks/product-fixtures';
-import { ProductService } from '@core/services/product/product.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { CartComponent } from './cart';
@@ -39,23 +38,52 @@ describe('CartComponent', () => {
     fixture = TestBed.createComponent(CartComponent);
     component = fixture.componentInstance;
     cart = TestBed.inject(Cart);
+    const http = TestBed.inject(HttpTestingController);
     const items = [apiProduct(1), apiProduct(2)];
-    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products'))
+    http.expectOne(req => req.url.endsWith('/products') && req.params.get('limit') === '100')
       .flush({ success: true, data: { items, total: items.length, page: 1, limit: 100 } });
+    http.expectOne(req => req.url.endsWith('/products') && req.params.get('limit') === '6')
+      .flush({ success: true, data: { items, total: items.length, page: 1, limit: 6 } });
     await fixture.whenStable();
   });
 
-  it('recomenda produtos da API fora do carrinho e trata erros sem apagar itens', () => {
-    const service = TestBed.inject(ProductService);
-    cart.addCartItem(service.getProducts()()[0]);
-    expect(component.recommendations().map(p => p.id)).toEqual([apiProduct(2).id]);
-    service.loadProducts();
-    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products'))
+  it('recomenda produtos consultados na API e exclui os que já estão no carrinho', () => {
+    cart.addCartItem({ ...product, id: apiProduct(1).id });
+
+    expect(component.recommendations().map((item) => item.id)).toEqual([apiProduct(2).id]);
+  });
+
+  it('mostra erro nas recomendações sem apagar os itens do carrinho', () => {
+    cart.addCartItem(product);
+    fixture.destroy();
+
+    fixture = TestBed.createComponent(CartComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    TestBed.inject(HttpTestingController)
+      .expectOne(req => req.url.endsWith('/products') && req.params.get('limit') === '6')
       .error(new ProgressEvent('error'));
     fixture.detectChanges();
+
     expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar os produtos');
     expect(fixture.nativeElement.querySelector('.recommendations')).toBeNull();
     expect(cart.getCartItems()()).toHaveLength(1);
+  });
+
+  it('mantém os objetos selecionados na comparação sem consultar o catálogo global', () => {
+    const first = { ...product, id: 'comparison-1' };
+    const second = { ...product, id: 'comparison-2', title: 'Outro produto' };
+
+    component.toggleProductComparison(first);
+    component.toggleProductComparison(second);
+
+    expect(component.comparedProducts()).toEqual([first, second]);
+
+    component.removeComparedProduct(first.id);
+
+    expect(component.comparedProducts()).toEqual([second]);
+    expect(component.comparisonAnnouncement()).toContain(first.title);
   });
 
   it('should render cart selection, sharing and reactive summary actions', () => {

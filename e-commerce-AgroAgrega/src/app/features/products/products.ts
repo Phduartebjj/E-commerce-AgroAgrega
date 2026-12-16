@@ -279,13 +279,9 @@ export class ProductsComponent {
     return chips;
   });
 
-  private readonly dailyFeaturedProducts = this.productService.getDailyPopularProducts(8);
-  readonly featuredProducts = computed(() => {
-    const apiItems = this.apiCatalog()?.items;
-    return apiItems
-      ? apiItems.slice(0, FEATURED_PRODUCTS_COUNT)
-      : this.dailyFeaturedProducts();
-  });
+  readonly featuredProducts = computed(
+    () => this.apiCatalog()?.items.slice(0, FEATURED_PRODUCTS_COUNT) ?? [],
+  );
   readonly visibleFilterChips = computed(() =>
     this.activeFilterChips().filter((chip) => !this.offersOnly() || chip.type !== 'offers'),
   );

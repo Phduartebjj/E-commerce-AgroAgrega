@@ -2,9 +2,9 @@
 
 <app-benefits></app-benefits>
 
-@if (productService.catalogError(); as error) {
-  <p role="alert">{{ error }}</p>
-} @else if (produtosDestaque().length) {
+@if (homeError()) {
+  <p role="alert">{{ homeError() }}</p>
+} @else if (produtosDestaque().length && maisVendidos().length) {
   <app-product-carousel
     titulo="Produtos em destaque"
     label="SELEÇÃO AGROAGREGA"
@@ -18,6 +18,6 @@
   />
 } @else {
   <p role="status">
-    {{ productService.catalogLoading() ? 'Carregando produtos...' : 'Nenhum produto disponível.' }}
+    {{ homeLoading() ? 'Carregando produtos...' : 'Nenhum produto disponível.' }}
   </p>
 }
