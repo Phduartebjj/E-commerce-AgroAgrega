@@ -4,7 +4,6 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { environment } from '../../../../environments/environment';
-import { productsItems } from '../../data/products';
 import { ProductModel } from '../../../models/product';
 import type {
   CreateProductReviewResponse,
@@ -108,7 +107,6 @@ describe('ProductService API', () => {
         flashOfferDate: '2026-12-31',
       }],
       pagination: { page: 2, limit: 12, total: 52, totalPages: 5 },
-      localFallback: false,
     });
   });
 
@@ -261,29 +259,16 @@ describe('ProductService API', () => {
     }));
   });
 
-  it('usa o catálogo local somente quando a API retorna erro de rede ou 5xx', () => {
-    let response: ProductCatalogResponse | undefined;
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    service.getCatalog({
-      ...query,
-      category: 'Todos',
-      search: '',
-      brands: [],
-      maxPrice: 10_000,
-      minRating: 0,
-      offers: false,
-      offerTab: 'all',
-    }).subscribe((result) => (response = result));
-
-    const request = httpTesting.expectOne(
-      (candidate) =>
-        candidate.url === `${environment.apiUrl}/products` &&
-        candidate.params.get('page') === '2',
-    );
-    request.flush({}, { status: 503, statusText: 'Service Unavailable' });
-
-    expect(response?.localFallback).toBe(true);
-    expect(response?.pagination.total).toBeGreaterThan(0);
+  it('propaga erros da listagem e do detalhe mesmo com o sinal preenchido', () => {
+    const error = vi.fn();
+    service.getCatalog(query).subscribe({ error });
+    httpTesting.expectOne(req => req.url === `${environment.apiUrl}/products`)
+      .flush({}, { status: 503, statusText: 'Service Unavailable' });
+    service.getProductDetails(apiProduct.id).subscribe({ error });
+    httpTesting.expectOne(`${environment.apiUrl}/products/${apiProduct.id}`)
+      .error(new ProgressEvent('error'));
+    expect(error).toHaveBeenNthCalledWith(1, expect.objectContaining({ status: 503 }));
+    expect(error).toHaveBeenNthCalledWith(2, expect.objectContaining({ status: 0 }));
   });
 
   it('não substitui erros 4xx da API por produtos locais', () => {
@@ -303,7 +288,7 @@ describe('ProductService API', () => {
     expect(status).toBe(404);
   });
 
-  it('usa o catálogo local durante o SSR sem requisitar a API', () => {
+  it('não requisita a API durante a pré-renderização', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -315,27 +300,6 @@ describe('ProductService API', () => {
     service = TestBed.inject(ProductService);
     httpTesting = TestBed.inject(HttpTestingController);
 
-    let response: ProductCatalogResponse | undefined;
-    service.getCatalog({
-      category: 'Todos',
-      search: '',
-      brands: [],
-      maxPrice: 10_000,
-      minRating: 0,
-      offers: false,
-      offerTab: 'all',
-      sort: 'mais_vendidos',
-      page: 1,
-      limit: 12,
-    }).subscribe((result) => (response = result));
-
-    expect(response?.pagination.total).toBe(52);
-    expect(response?.items).toHaveLength(12);
-    httpTesting.expectNone(`${environment.apiUrl}/products`);
-
-    let product: ProductModel | undefined;
-    service.getProductDetails(productsItems[0].id).subscribe((result) => (product = result));
-    expect(product?.id).toBe(productsItems[0].id);
-    httpTesting.expectNone(`${environment.apiUrl}/products/${productsItems[0].id}`);
+    httpTesting.expectNone(() => true);
   });
 });

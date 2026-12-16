@@ -220,9 +220,7 @@ export class ProductDetails implements OnInit {
             this.productLoadError =
               error instanceof HttpErrorResponse && error.status === 404
                 ? ''
-                : error instanceof Error
-                  ? error.message
-                  : 'Não foi possível carregar o produto.';
+                : 'Não foi possível carregar o produto.';
             return of(undefined);
           }),
         );
