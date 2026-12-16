@@ -1,6 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
 import { Cart } from '../../core/services/cart/cart.service';
+import { getCouponValidationMessage } from '../../core/services/coupon/coupon.service';
 import { CartItemModel } from '../../models/cartItem';
 import { ProductModel } from '../../models/product';
 import { PrecoFormatadoPipe } from '../../shared/pipes/preco-formatado-pipe';
@@ -43,6 +44,7 @@ export class CartComponent {
   readonly allItemsSelected = this.cart.allItemsSelected;
   readonly shareFeedback = signal('');
   readonly couponFeedback = signal('');
+  readonly couponApplying = signal(false);
 
   readonly cartGroups = computed<CartGroup[]>(() => {
     const groups = new Map<string, CartItemModel[]>();
@@ -137,10 +139,20 @@ export class CartComponent {
       return;
     }
 
+    if (this.couponApplying()) return;
+
+    this.couponApplying.set(true);
     this.couponFeedback.set('Validando cupom...');
-    this.cart.applyCoupon(normalizedCode).subscribe({
-      next: () => this.couponFeedback.set(`Cupom ${normalizedCode} aplicado com sucesso.`),
-      error: (error: Error) => this.couponFeedback.set(error.message),
+
+    this.cart.validateAndApplyCoupon(normalizedCode).subscribe({
+      next: (result) => {
+        this.couponFeedback.set(`Cupom ${result.code} aplicado com sucesso.`);
+      },
+      error: (error: unknown) => {
+        this.couponFeedback.set(getCouponValidationMessage(error));
+        this.couponApplying.set(false);
+      },
+      complete: () => this.couponApplying.set(false),
     });
   }
 

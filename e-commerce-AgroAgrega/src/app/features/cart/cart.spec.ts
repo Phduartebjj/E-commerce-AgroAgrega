@@ -30,7 +30,7 @@ describe('CartComponent', () => {
   };
 
   beforeEach(async () => {
-    localStorage.clear();
+    sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [CartComponent, RouterLink, PrecoFormatadoPipe],
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],

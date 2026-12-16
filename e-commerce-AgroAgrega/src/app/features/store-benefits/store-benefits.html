@@ -136,9 +136,12 @@
                       type="button"
                       class="coupon-apply"
                       [class.coupon-apply--applied]="isCouponApplied(coupon)"
+                      [disabled]="applyingCouponCode() === coupon.code"
                       (click)="applyCoupon(coupon)"
                     >
-                      @if (isCouponApplied(coupon)) {
+                      @if (applyingCouponCode() === coupon.code) {
+                        Validando...
+                      } @else if (isCouponApplied(coupon)) {
                         Cupom aplicado
                       } @else if (isAgroPlusCoupon(coupon) && !agroPlusActive()) {
                         Conhecer Agro+

@@ -1,7 +1,9 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpClient, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { map, of } from 'rxjs';
+import { CouponService } from '../coupon/coupon.service';
 import { environment } from '../../../../environments/environment';
 import { Auth } from '../auth/auth.service';
 import { TokenAuth } from '../auth/token.service';
@@ -21,13 +23,34 @@ describe('Cart synchronization', () => {
 
   beforeEach(() => {
     user.set(null);
-    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: Auth, useValue: { currentUserId: user } },
+        {
+          provide: Auth,
+          useValue: { currentUserId: user, ensureSession: () => of(true) },
+        },
         { provide: TokenAuth, useValue: { getAccessToken: () => 'token' } },
+        {
+          provide: CouponService,
+          useFactory: (client: HttpClient) => ({
+            day: () => '2026-12-16',
+            refresh: () => undefined,
+            validate: (code: string) =>
+              client
+                .post<{
+                  data: {
+                    code: string;
+                    discountPercent: number;
+                    discountCents: number;
+                  };
+                }>(environment.apiUrl + '/coupons/validate', { code })
+                .pipe(map(({ data }) => data)),
+          }),
+          deps: [HttpClient],
+        },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -36,20 +59,20 @@ describe('Cart synchronization', () => {
 
   afterEach(() => {
     http.verify();
-    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
   });
 
   it('merges once on login and saves subsequent edits in order', () => {
-    localStorage.setItem(key, JSON.stringify([{ product, quantity: 2 }]));
+    sessionStorage.setItem(key, JSON.stringify([{ product, quantity: 2 }]));
     TestBed.tick();
     user.set('buyer');
     TestBed.tick();
     const merge = http.expectOne({ method: 'POST', url: url + '/merge' });
     expect(merge.request.body).toEqual({ items: [{ productId: product.id, quantity: 2 }] });
-    expect(localStorage.getItem(key)).toBeTruthy();
+    expect(sessionStorage.getItem(key)).toBeTruthy();
     merge.flush(response(5));
     TestBed.tick();
-    expect(localStorage.getItem(key)).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
     expect(cart.subtotal()).toBeCloseTo(61.7);
     http.expectNone(url);
     cart.setItemQuantity(product.id, 6);
@@ -76,8 +99,87 @@ describe('Cart synchronization', () => {
     expect(cart.isEmpty()).toBe(true);
   });
 
+  it('waits for the initial account cart load before syncing and validating a coupon', () => {
+    user.set('buyer');
+    TestBed.tick();
+
+    let completed = false;
+    cart.validateAndApplyCoupon('BEMVINDO10').subscribe({
+      complete: () => {
+        completed = true;
+      },
+    });
+
+    const load = http.expectOne({ method: 'GET', url });
+    http.expectNone({ method: 'PUT', url });
+    http.expectNone({
+      method: 'POST',
+      url: environment.apiUrl + '/coupons/validate',
+    });
+
+    load.flush(response(3));
+    TestBed.tick();
+
+    const save = http.expectOne({ method: 'PUT', url });
+    expect(save.request.body.items).toEqual([
+      { productId: product.id, quantity: 3 },
+    ]);
+    http.expectNone({
+      method: 'POST',
+      url: environment.apiUrl + '/coupons/validate',
+    });
+
+    save.flush(response(3));
+    TestBed.tick();
+
+    const validation = http.expectOne({
+      method: 'POST',
+      url: environment.apiUrl + '/coupons/validate',
+    });
+    expect(validation.request.body).toEqual({ code: 'BEMVINDO10' });
+    validation.flush({
+      success: true,
+      data: {
+        code: 'BEMVINDO10',
+        discountPercent: 10,
+        discountCents: 370,
+      },
+    });
+    TestBed.tick();
+
+    expect(completed).toBe(true);
+    expect(cart.coupon()).toEqual({
+      code: 'BEMVINDO10',
+      discountPercentage: 10,
+    });
+  });
+
+  it('does not save or validate a coupon when the initial account cart load fails', () => {
+    user.set('buyer');
+    TestBed.tick();
+
+    let validationError: unknown;
+    cart.validateAndApplyCoupon('BEMVINDO10').subscribe({
+      error: (error: unknown) => {
+        validationError = error;
+      },
+    });
+
+    http
+      .expectOne({ method: 'GET', url })
+      .flush({}, { status: 503, statusText: 'Offline' });
+
+    expect(validationError).toBeDefined();
+    expect(cart.syncFailed()).toBe(true);
+    http.expectNone({ method: 'PUT', url });
+    http.expectNone({
+      method: 'POST',
+      url: environment.apiUrl + '/coupons/validate',
+    });
+  });
+
   it('resolves a bundled product before merge and preserves additions during login', () => {
-    localStorage.setItem(
+    sessionStorage.setItem(
       key,
       JSON.stringify([{ product: { ...product, id: 'local' }, quantity: 2 }]),
     );
@@ -104,7 +206,7 @@ describe('Cart synchronization', () => {
   });
 
   it('keeps the guest copy when synchronization fails', () => {
-    localStorage.setItem(key, JSON.stringify([{ product, quantity: 2 }]));
+    sessionStorage.setItem(key, JSON.stringify([{ product, quantity: 2 }]));
     user.set('buyer');
     TestBed.tick();
     http.expectOne(url + '/merge').flush({}, { status: 503, statusText: 'Offline' });
@@ -112,6 +214,6 @@ describe('Cart synchronization', () => {
     TestBed.tick();
     expect(cart.totalCartItens()).toBe(1);
     expect(cart.syncFailed()).toBe(true);
-    expect(localStorage.getItem(key)).toBeTruthy();
+    expect(sessionStorage.getItem(key)).toBeTruthy();
   });
 });

@@ -223,7 +223,13 @@
             <label for="cart-coupon">Inserir código do cupom</label>
             <div>
               <input id="cart-coupon" #couponInput type="text" placeholder="Ex.: AGRO20" />
-              <button type="button" (click)="applyCoupon(couponInput.value)">Aplicar</button>
+              <button
+                type="button"
+                [disabled]="couponApplying()"
+                (click)="applyCoupon(couponInput.value)"
+              >
+                {{ couponApplying() ? 'Validando...' : 'Aplicar' }}
+              </button>
             </div>
             @if (coupon()) {
               <button class="remove-coupon" type="button" (click)="removeCoupon()">

@@ -54,14 +54,14 @@ describe('Register', () => {
     component.registerForm.setValue({
       name: 'Cliente AgroAgrega',
       email: 'cliente@example.com',
-      password: '12345678',
-      passwordConfirmation: '87654321',
+      password: 'AgroSenha123!',
+      passwordConfirmation: 'SenhaAgro123!',
       terms: true,
     });
     component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
     expect(component.passwordConfirmationError()).toBe('As senhas precisam ser iguais.');
 
-    component.registerForm.controls.passwordConfirmation.setValue('12345678');
+    component.registerForm.controls.passwordConfirmation.setValue('AgroSenha123!');
     authApiMock.register.mockReturnValue(
       throwError(() => ({ error: { error: { message: 'E-mail já cadastrado.' } } })),
     );
@@ -80,12 +80,34 @@ describe('Register', () => {
     expect(authApiMock.register).not.toHaveBeenCalled();
   });
 
+  it('deve rejeitar senhas sem os requisitos de complexidade', () => {
+    const weakPasswords = [
+      'agrosenha123!',
+      'AGROSENHA123!',
+      'AgroSenha!!',
+      'AgroSenha123',
+    ];
+
+    for (const password of weakPasswords) {
+      component.registerForm.controls.password.setValue(password);
+      component.registerForm.controls.passwordConfirmation.setValue(password);
+
+      component.onSubmit({ preventDefault: vi.fn() } as unknown as SubmitEvent);
+
+      expect(component.passwordError()).toBe(
+        'A senha deve conter letra maiúscula, letra minúscula, número e caractere especial.',
+      );
+    }
+
+    expect(authApiMock.register).not.toHaveBeenCalled();
+  });
+
   it('deve sanitizar e registrar dados válidos', () => {
     component.registerForm.setValue({
       name: '  Cliente AgroAgrega  ',
       email: 'CLIENTE@EXAMPLE.COM',
-      password: ' 12345678 ',
-      passwordConfirmation: ' 12345678 ',
+      password: ' AgroSenha123! ',
+      passwordConfirmation: ' AgroSenha123! ',
       terms: true,
     });
     authApiMock.register.mockReturnValue(
@@ -97,7 +119,7 @@ describe('Register', () => {
     expect(authApiMock.register).toHaveBeenCalledWith(
       'Cliente AgroAgrega',
       'cliente@example.com',
-      '12345678',
+      'AgroSenha123!',
     );
     expect(authMock.setApiSession).toHaveBeenCalledWith('api-access-token', apiUser);
     expect(component.submitted()).toBe(true);

@@ -6,7 +6,7 @@ import { COUPONS } from '@core/data/coupons';
 import { Auth } from '@core/services/auth/auth.service';
 import { AgroPlusApi } from '@core/services/agro-plus/agro-plus-api.service';
 import { Cart } from '@core/services/cart/cart.service';
-import { CouponService } from '@core/services/coupon/coupon.service';
+import { CouponService, getCouponValidationMessage } from '@core/services/coupon/coupon.service';
 import { CouponModel } from '@models/coupon';
 import { CouponShowcaseStylesComponent } from './coupon-showcase-styles';
 
@@ -50,6 +50,7 @@ export class StoreBenefitsComponent {
   readonly agroPlusCoupon = COUPONS.find((coupon) => coupon.code === 'AGRO20')!;
   readonly agroPlusActive = signal(false);
   readonly feedbackMessage = signal('');
+  readonly applyingCouponCode = signal<string | null>(null);
   readonly selectedCouponFilter = signal<CouponFilter>('all');
   readonly couponSearch = signal('');
   readonly couponSort = signal<CouponSort>('relevance');
@@ -360,19 +361,27 @@ export class StoreBenefitsComponent {
   }
 
   applyCoupon(coupon: CouponModel): void {
-    if (!this.couponCatalog.find(coupon.code)) {
-      this.feedbackMessage.set('Este cupom venceu. Escolha um dos cupons de hoje.');
-      return;
-    }
+    if (this.applyingCouponCode()) return;
+
     if (this.isAgroPlusCoupon(coupon) && !this.agroPlusActive()) {
       this.router.navigate(['/agro-plus']);
       return;
     }
 
-    this.cart.applyCoupon(coupon.code).subscribe({
-      next: () =>
-        this.feedbackMessage.set(`Cupom ${coupon.code} aplicado. O desconto aparecerá no carrinho.`),
-      error: (error: Error) => this.feedbackMessage.set(error.message),
+    this.applyingCouponCode.set(coupon.code);
+    this.feedbackMessage.set('Validando cupom...');
+
+    this.cart.validateAndApplyCoupon(coupon.code).subscribe({
+      next: (result) => {
+        this.feedbackMessage.set(
+          `Cupom ${result.code} aplicado. O desconto aparecerá no carrinho.`,
+        );
+      },
+      error: (error: unknown) => {
+        this.feedbackMessage.set(getCouponValidationMessage(error));
+        this.applyingCouponCode.set(null);
+      },
+      complete: () => this.applyingCouponCode.set(null),
     });
   }
 

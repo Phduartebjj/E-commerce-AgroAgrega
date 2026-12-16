@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ProductService } from '@core/services/product/product.service';
@@ -5,15 +6,22 @@ import { assistantProducts } from './assistant-products.fixture';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
-import { of, throwError } from 'rxjs';
-import { findAvailableCoupon } from '@core/data/coupons';
-import { CouponApi } from '../../../core/services/coupon/coupon-api.service';
 
 import { Cart } from '../../../core/services/cart/cart.service';
 import { StoreAssistant } from './store-assistant';
 import { StoreAssistantState } from './store-assistant-state';
 import { calculatePixPrice } from '../../utils/product-card-display';
 import { Auth } from '../../../core/services/auth/auth.service';
+import { of, throwError } from 'rxjs';
+import { CartApi } from '../../../core/services/cart/cart-api.service';
+import { CouponService } from '../../../core/services/coupon/coupon.service';
+import { TokenAuth } from '../../../core/services/auth/token.service';
+import {
+  couponDateKey,
+  dailyCoupons,
+  findAvailableCoupon,
+} from '../../../core/data/coupons';
+
 import { OrderService } from '../../../core/services/order/order.service';
 import { OrderStatus, OrderPaymentMethod } from '../../../models/order';
 
@@ -25,21 +33,48 @@ describe('StoreAssistant', () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [StoreAssistant],
       providers: [
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        // Answers like POST /coupons/validate for the campaigns seeded in the database.
         {
-          provide: CouponApi,
+          provide: Auth,
           useValue: {
+            currentUserId: signal<string | null>(null),
+            isLoggedIn: () => false,
+            ensureSession: () => of(true),
+            getId: () => '',
+            getName: () => '',
+            getEmail: () => '',
+          },
+        },
+        { provide: TokenAuth, useValue: { getAccessToken: () => 'test-access-token' } },
+        {
+          provide: CartApi,
+          useValue: {
+            load: () => of([]),
+            save: (items: unknown[]) => of(items),
+          },
+        },
+        {
+          provide: CouponService,
+          useValue: {
+            coupons: () => dailyCoupons(new Date()),
+            day: () => couponDateKey(new Date()),
+            refresh: vi.fn(),
+            find: (code: string) => findAvailableCoupon(code),
             validate: (code: string) => {
               const coupon = findAvailableCoupon(code);
-              return coupon
-                ? of({ code: coupon.code, discountPercent: coupon.discountPercentage, discountCents: 0 })
-                : throwError(() => new Error('Cupom inválido ou indisponível.'));
+              if (!coupon) return throwError(() => new Error('Cupom indisponível.'));
+
+              return of({
+                code: coupon.campaignCode ?? coupon.code,
+                discountPercent: coupon.discountPercentage,
+                discountCents: 0,
+              });
             },
           },
         },
@@ -166,7 +201,6 @@ describe('StoreAssistant', () => {
   });
 
   it('applies a valid coupon without inventing an invalid one', async () => {
-    vi.spyOn(TestBed.inject(Auth), 'isLoggedIn').mockReturnValue(true);
     await component.submitPrompt('Aplicar cupom CAMPO15');
     vi.advanceTimersByTime(4000);
     expect(cart.coupon()?.code).toBe('CAMPO15');
@@ -264,7 +298,6 @@ describe('StoreAssistant', () => {
   });
 
   it('applies the best available coupon only when asked and can undo it', () => {
-    vi.spyOn(TestBed.inject(Auth), 'isLoggedIn').mockReturnValue(true);
     component.submitPrompt('Adicionar 1 roçadeira; aplique o melhor cupom');
     vi.advanceTimersByTime(10000);
     const best = Math.max(...component.coupons.map(coupon => coupon.discountPercentage));
@@ -576,7 +609,6 @@ describe('StoreAssistant', () => {
     });
 
     it('desfaz cupom e preserva o cupom atual em tentativa inválida', () => {
-      vi.spyOn(TestBed.inject(Auth), 'isLoggedIn').mockReturnValue(true);
       ask('Aplicar cupom CAMPO15');
       component.applyCoupon('INEXISTENTE');
       vi.advanceTimersByTime(4000);
@@ -634,7 +666,6 @@ describe('StoreAssistant', () => {
     });
 
     it('calcula apenas os itens selecionados e sugere cupom sem aplicar sozinho', () => {
-      vi.spyOn(TestBed.inject(Auth), 'isLoggedIn').mockReturnValue(true);
       ask('Adicionar 2 roçadeiras');
       ask('Adicionar 1 sementes de milho');
       const first = cart.getCartItems()()[0];

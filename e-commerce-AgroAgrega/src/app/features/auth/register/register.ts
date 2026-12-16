@@ -17,6 +17,12 @@ import {
 
 import { Auth } from '@core/services/auth/auth.service';
 import { AuthApiService } from '@core/services/auth/auth-api.service';
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  STRONG_PASSWORD_ERROR,
+  STRONG_PASSWORD_PATTERN,
+} from '@core/utils/password-validation';
 // dentro da classe:
 @Component({
   selector: 'app-register',
@@ -64,7 +70,9 @@ export class Register {
       '',
       [
         Validators.required,
-        Validators.minLength(8),
+        Validators.minLength(PASSWORD_MIN_LENGTH),
+        Validators.maxLength(PASSWORD_MAX_LENGTH),
+        Validators.pattern(STRONG_PASSWORD_PATTERN),
       ],
     ],
 
@@ -241,6 +249,18 @@ export class Register {
       this.passwordError.set(
         'A senha deve ter pelo menos 8 caracteres.',
       );
+    } else if (
+      passwordControl.invalid &&
+      passwordControl.hasError('maxlength')
+    ) {
+      this.passwordError.set(
+        'A senha deve ter no máximo 72 caracteres.',
+      );
+    } else if (
+      passwordControl.invalid &&
+      passwordControl.hasError('pattern')
+    ) {
+      this.passwordError.set(STRONG_PASSWORD_ERROR);
     }
 
     if (
