@@ -16,6 +16,7 @@ import { PaymentsModule } from '@modules/payments/payments.module.js';
 
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AssistantModule } from '@modules/assistant/assistant.module.js';
 @Module({
   imports: [
     ThrottlerModule.forRoot([
@@ -43,6 +44,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
     ReviewsModule,
     QuestionsModule,
     PaymentsModule,
+    AssistantModule
   ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
