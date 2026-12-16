@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CouponService } from '../../../core/services/coupon/coupon.service';
 import { Auth } from '../../../core/services/auth/auth.service';
 import { Cart } from '../../../core/services/cart/cart.service';
@@ -39,6 +39,7 @@ import {
   searchAssistantCatalog,
 } from './assistant-catalog';
 import { answerAssistantFeatureQuestion, isAssistantFeatureQuestion } from './assistant-product-advice';
+import { AssistantApiService } from '@core/services/assistant/assistant-api.service';
 
 @Component({
   selector: 'app-store-assistant',
@@ -54,6 +55,7 @@ export class StoreAssistant {
   private readonly orders = inject(OrderService);
   private readonly session = inject(AssistantSession);
   private readonly auth = inject(Auth);
+  private readonly assistantApi = inject(AssistantApiService);
   private sessionOwner = this.auth.currentUserId();
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
@@ -476,7 +478,8 @@ export class StoreAssistant {
         this.append({ role: 'assistant', text: 'Não encontrei uma seleção dentro desses critérios. Tente aumentar o orçamento ou mudar o tipo de produto. Nenhum item foi adicionado ao carrinho.' });
         return;
       }
-      this.append({ role: 'assistant',
+      this.append({
+        role: 'assistant',
         text: `Separei ${plan.products.length} ${plan.products.length === 1 ? 'produto' : 'produtos'} do catálogo${plan.budget !== undefined ? ` dentro do orçamento total de ${this.price(plan.budget)}` : ''}. Compare as opções abaixo antes de adicionar. Esta é uma sugestão de compra; não confirma compatibilidade técnica entre os itens.`,
         products: plan.products,
         shoppingPlan: { productIds: plan.products.map(product => product.id), total: plan.total, budget: plan.budget },
@@ -551,8 +554,10 @@ export class StoreAssistant {
         this.lastResults = [];
         this.lastFocusedProductId = undefined;
         this.shownProductIds.clear();
-        this.append({ role: 'assistant', text: 'Vamos começar uma nova busca. Qual é o uso e o orçamento que você tem em mente?',
-          replyOptions: ['Irrigação', 'Ferramentas', 'Insumos'].map((category) => ({ label: category, prompt: `Buscar ${category}` })) });
+        this.append({
+          role: 'assistant', text: 'Vamos começar uma nova busca. Qual é o uso e o orçamento que você tem em mente?',
+          replyOptions: ['Irrigação', 'Ferramentas', 'Insumos'].map((category) => ({ label: category, prompt: `Buscar ${category}` }))
+        });
         return;
       case 'select': {
         const selected = this.contextProducts(intent.query);
@@ -658,7 +663,7 @@ export class StoreAssistant {
     if (references.length) return references.map((product) => this.products().find((entry) => entry.id === product.id) ?? product);
     const normalizedQuery = normalizeAssistantText(query);
     if (/\b(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|ultim[oa])\b/.test(normalizedQuery) ||
-        /^(?:(?:o|a|opcao|produto|item)\s+)?[1-4]$/.test(normalizedQuery)) return [];
+      /^(?:(?:o|a|opcao|produto|item)\s+)?[1-4]$/.test(normalizedQuery)) return [];
     const request = parseAssistantCatalogRequest(query);
     if ((request.query || request.brands?.length) && !hasAssistantReference(query)) {
       return searchAssistantCatalog(this.products(), request).slice(0, 4);
@@ -698,8 +703,10 @@ export class StoreAssistant {
     this.pendingQuestion = { type, query };
     const subject = type === 'payment' ? 'calcular o Pix e as parcelas'
       : type === 'shipping' ? 'consultar a entrega' : type === 'explain' ? 'explicar a escolha' : 'conferir essa informação';
-    this.append({ role: 'assistant', text: `De qual produto você quer ${subject}? Diga o número da opção ou o nome do produto.`,
-      products: matches.length ? matches : undefined, preserveResultContext: true });
+    this.append({
+      role: 'assistant', text: `De qual produto você quer ${subject}? Diga o número da opção ou o nome do produto.`,
+      products: matches.length ? matches : undefined, preserveResultContext: true
+    });
   }
 
   private answerProductQuestion(type: ProductQuestion, product: ProductModel, query: string): void {
@@ -724,9 +731,11 @@ export class StoreAssistant {
     } else {
       text = answerAssistantFeatureQuestion(product, query);
     }
-    this.append({ role: 'assistant', text, products: [product], preserveResultContext: true,
+    this.append({
+      role: 'assistant', text, products: [product], preserveResultContext: true,
       link: { label: type === 'shipping' ? 'Consultar entrega do produto' : 'Ver detalhes do produto', path: `/products/${product.id}` },
-      replyOptions: [{ label: 'Adicionar 1', prompt: 'Adicionar 1 desse' }, { label: 'Outras opções', prompt: 'Outras opções' }] });
+      replyOptions: [{ label: 'Adicionar 1', prompt: 'Adicionar 1 desse' }, { label: 'Outras opções', prompt: 'Outras opções' }]
+    });
   }
 
   private searchCatalog(message: string, recommend = false): void {
@@ -739,8 +748,10 @@ export class StoreAssistant {
         this.append({ role: 'assistant', text: 'Mais barato que qual produto? Diga, por exemplo, “mais barato que o segundo”.' });
         return;
       }
-      request = { ...(this.lastCatalogRequest ?? { query: '', category: reference[0].category }),
-        maxPrice: Math.round((reference[0].price - 0.01) * 100) / 100, sort: 'cheapest' };
+      request = {
+        ...(this.lastCatalogRequest ?? { query: '', category: reference[0].category }),
+        maxPrice: Math.round((reference[0].price - 0.01) * 100) / 100, sort: 'cheapest'
+      };
     } else if (/\b(?:dessa|desta|mesma) marca\b/.test(text)) {
       const reference = this.contextProducts('');
       if (reference.length !== 1 || !reference[0].brand) {
@@ -753,8 +764,8 @@ export class StoreAssistant {
       request = mergeAssistantCatalogRequest(this.lastCatalogRequest, parseAssistantCatalogRequest(message), message);
     }
     if (!request.query && !request.category && request.minPrice === undefined && request.maxPrice === undefined &&
-        !request.sort && !request.offersOnly && !request.brands?.length && !request.excludeBrands?.length &&
-        !request.excludeTerms?.length && request.minRating === undefined && !/sem limite|qualquer preco/.test(text)) {
+      !request.sort && !request.offersOnly && !request.brands?.length && !request.excludeBrands?.length &&
+      !request.excludeTerms?.length && request.minRating === undefined && !/sem limite|qualquer preco/.test(text)) {
       this.append({
         role: 'assistant',
         text: 'Qual tipo de produto você procura e quanto pretende investir? Posso ajudar com irrigação, ferramentas, insumos, pecuária ou agricultura de precisão.',
@@ -773,15 +784,11 @@ export class StoreAssistant {
     if (!all.length) {
       this.lastResults = [];
       this.lastFocusedProductId = undefined;
-      this.append({
-        role: 'assistant',
-        text: `Não encontrei produtos${request.query ? ` para “${request.query}”` : ''}${this.describeFilters(request) ? ` com esses critérios: ${this.describeFilters(request)}` : ''}. Podemos ajustar os filtros ou tentar outra descrição.`,
-        replyOptions: [
-          ...(request.maxPrice !== undefined || request.minPrice !== undefined ? [{ label: 'Sem limite de preço', prompt: 'Sem limite de preço' }] : []),
-          { label: 'Nova busca', prompt: 'Recomeçar busca' },
-        ],
-        link: { label: 'Explorar catálogo', path: '/products' },
-      });
+      if (this.auth.isLoggedIn()) {
+        this.askAi(message, request)
+        return
+      }
+      this.appendNotFound(request);
       return;
     }
     const matches = all.slice(0, 4);
@@ -795,6 +802,31 @@ export class StoreAssistant {
       link: { label: 'Ver no catálogo', path: '/products', queryParams: request.query ? { search: request.query } : undefined },
     });
   }
+
+  private appendNotFound(request: AssistantCatalogRequest): void {
+    this.append({
+      role: 'assistant',
+      text: `Não encontrei produtos${request.query ? ` para “${request.query}”` : ''}${this.describeFilters(request) ? ` com esses critérios: ${this.describeFilters(request)}` : ''}. Podemos ajustar os filtros ou tentar outra descrição.`,
+      replyOptions: [
+        ...(request.maxPrice !== undefined || request.minPrice !== undefined ? [{ label: 'Sem limite de preço', prompt: 'Sem limite de preço' }] : []),
+        { label: 'Nova busca', prompt: 'Recomeçar busca' },
+      ],
+      link: { label: 'Explorar catálogo', path: '/products' },
+    });
+  }
+  private askAi(message: string, request: AssistantCatalogRequest): void {
+    this.assistantApi.chat(message).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ reply, productIds }) => {
+        const products = productIds
+          .map((id) => this.products().find((product) => product.id === id))
+          .filter((product): product is ProductModel => Boolean(product))
+          .slice(0, 4);
+        this.append({ role: 'assistant', text: reply, ...(products.length ? { products } : {}) });
+      },
+      error: () => this.appendNotFound(request),
+    });
+  }
+
 
   private describeFilters(request: AssistantCatalogRequest): string {
     return [
@@ -830,10 +862,12 @@ export class StoreAssistant {
       .filter((product) => !this.shownProductIds.has(product.id));
     const matches = remaining.slice(0, 4);
     if (!matches.length) {
-      this.append({ role: 'assistant', text: 'Você já viu todas as opções que atendem a essa busca. Podemos mudar o orçamento ou começar uma nova busca.',
+      this.append({
+        role: 'assistant', text: 'Você já viu todas as opções que atendem a essa busca. Podemos mudar o orçamento ou começar uma nova busca.',
         replyOptions: [{ label: 'Nova busca', prompt: 'Recomeçar busca' },
-          ...(this.lastCatalogRequest.maxPrice !== undefined || this.lastCatalogRequest.minPrice !== undefined
-            ? [{ label: 'Sem limite de preço', prompt: 'Sem limite de preço' }] : [])] });
+        ...(this.lastCatalogRequest.maxPrice !== undefined || this.lastCatalogRequest.minPrice !== undefined
+          ? [{ label: 'Sem limite de preço', prompt: 'Sem limite de preço' }] : [])]
+      });
       return;
     }
     matches.forEach((product) => this.shownProductIds.add(product.id));
@@ -926,10 +960,12 @@ export class StoreAssistant {
   private summarizeCart(query: string): void {
     const count = this.cart.selectedItemsCount();
     if (!count) {
-      this.append({ role: 'assistant', text: this.cartCount()
-        ? 'Seu carrinho tem produtos, mas nenhum está selecionado para a compra. Selecione os itens no carrinho para eu calcular os valores.'
-        : 'Seu carrinho está vazio. Diga o produto e o orçamento para eu ajudar na escolha.',
-        showCart: true, link: { label: 'Ver carrinho', path: '/cart' } });
+      this.append({
+        role: 'assistant', text: this.cartCount()
+          ? 'Seu carrinho tem produtos, mas nenhum está selecionado para a compra. Selecione os itens no carrinho para eu calcular os valores.'
+          : 'Seu carrinho está vazio. Diga o produto e o orçamento para eu ajudar na escolha.',
+        showCart: true, link: { label: 'Ver carrinho', path: '/cart' }
+      });
       return;
     }
     this.couponCatalog.refresh();
@@ -949,7 +985,8 @@ export class StoreAssistant {
     const couponText = best && extraSavings >= .01
       ? `\nO cupom ${best.code} (${best.discountPercentage}% OFF) economizaria mais ${this.price(extraSavings)} em relação ao total atual. Você pode aplicá-lo abaixo.`
       : '\nSeu desconto atual já é tão bom quanto os cupons disponíveis para este cálculo.';
-    this.append({ role: 'assistant',
+    this.append({
+      role: 'assistant',
       text: `Resumo dos ${count} itens selecionados para a compra:\nProdutos: ${this.price(subtotal)}.\nDesconto do cupom${this.currentCoupon() ? ` ${this.currentCoupon()!.code}` : ''}: ${this.price(this.cart.selectedCouponDiscount())}.\nTotal: ${this.price(total)}.\nNo Pix: ${this.price(this.cart.selectedPixTotal())}, com mais ${this.price(this.cart.selectedPixDiscount())} de economia.\nOu 10x de aproximadamente ${this.price(total / 10)} sem juros. Valores antes do frete.${budgetText}${couponText}`,
       showCart: true,
       replyOptions: best && extraSavings >= .01 ? [{ label: `Aplicar ${best.discountPercentage}% OFF`, prompt: `Aplicar cupom ${best.code}` }] : undefined,
@@ -972,7 +1009,8 @@ export class StoreAssistant {
       return;
     }
     const date = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' });
-    this.append({ role: 'assistant',
+    this.append({
+      role: 'assistant',
       text: 'Estas são as informações registradas na sua conta:\n' + matches.map(order => `Pedido #${order.id} · ${date.format(new Date(order.createdAt))}\nStatus: ${order.status}. Total: ${this.price(order.total)}.`).join('\n\n') + '\nAbra o pedido para conferir os detalhes. Não há localização da transportadora em tempo real nesta consulta.',
       link: { label: matches.length === 1 ? 'Ver este pedido' : 'Ver todos os pedidos', path: matches.length === 1 ? `/orders/${matches[0].id}` : '/orders' },
       replyOptions: matches.length > 1 ? matches.map(order => ({ label: `Pedido #${order.id}`, prompt: `Status do pedido ${order.id}` })) : undefined,
@@ -1042,8 +1080,10 @@ export class StoreAssistant {
     return JSON.stringify({
       user: this.auth.currentUserId(),
       coupon: this.currentCoupon()?.code,
-      items: this.cartItems().map((item) => ({ id: item.product.id, quantity: item.quantity,
-        price: item.product.price, selected: this.cart.isProductSelected(item.product.id) })),
+      items: this.cartItems().map((item) => ({
+        id: item.product.id, quantity: item.quantity,
+        price: item.product.price, selected: this.cart.isProductSelected(item.product.id)
+      })),
     });
   }
 
@@ -1076,9 +1116,11 @@ export class StoreAssistant {
     this.messages.update(messages => messages.map(entry => entry.id === current!.id
       ? { ...entry, shoppingPlan: { ...plan, applied: true } } : entry));
     this.cartUndo = { type: 'selection', items: previousItems, messageId: current!.id, expectedState: this.cartFingerprint() };
-    this.append({ role: 'assistant', text: `Adicionei uma unidade de cada um dos ${selection.length} produtos da seleção. Confira os itens e valores no carrinho.`, showCart: true,
+    this.append({
+      role: 'assistant', text: `Adicionei uma unidade de cada um dos ${selection.length} produtos da seleção. Confira os itens e valores no carrinho.`, showCart: true,
       replyOptions: [{ label: 'Desfazer seleção', prompt: 'Desfazer última alteração' }, { label: 'Aplicar melhor cupom', prompt: 'Aplique o melhor cupom' }],
-      link: { label: 'Ver carrinho', path: '/cart' } });
+      link: { label: 'Ver carrinho', path: '/cart' }
+    });
   }
 
   private undoCartChange(): void {
@@ -1116,8 +1158,10 @@ export class StoreAssistant {
       else this.cart.addCartItem(previous.product, previous.quantity);
       if (previous.quantity > 0) this.cart.setProductSelected(previous.product.id, previous.selected);
     }
-    this.append({ role: 'assistant', text: 'Desfiz minha última alteração. Confira o carrinho atualizado:', showCart: true,
-      link: { label: 'Ver carrinho', path: '/cart' } });
+    this.append({
+      role: 'assistant', text: 'Desfiz minha última alteração. Confira o carrinho atualizado:', showCart: true,
+      link: { label: 'Ver carrinho', path: '/cart' }
+    });
   }
 
   private actOnProduct(product: ProductModel, action: ProductAction, quantity: number): void {
@@ -1137,8 +1181,10 @@ export class StoreAssistant {
       product = latest;
     }
     const item = this.cartItems().find((entry) => entry.product.id === product.id);
-    const previousItem = { type: 'item' as const, product: item?.product ?? product,
-      quantity: item?.quantity ?? 0, selected: this.cart.isProductSelected(product.id) };
+    const previousItem = {
+      type: 'item' as const, product: item?.product ?? product,
+      quantity: item?.quantity ?? 0, selected: this.cart.isProductSelected(product.id)
+    };
     const replyOptions = [{ label: 'Desfazer', prompt: 'Desfazer última alteração' }];
 
     if (action === 'add') {

@@ -19,6 +19,8 @@ export const envSchema = z.object({
   MP_WEBHOOK_SECRET: z.string().min(1).optional(),
   API_PUBLIC_URL: z.url().optional(),
   FRONTEND_PUBLIC_URL: z.url().optional(),
+  GEMINI_API_KEY: z.string().min(1).optional(),
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.8-flash'),
 });
 
 export type Env = z.infer<typeof envSchema>;
