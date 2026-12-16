@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { appConfig } from '../../../app.config';
 import { environment } from '../../../../environments/environment';
-import { productsItems } from '../../data/products';
+import { testProduct } from '@mocks/product-fixtures';
 import { ShippingQuote } from '../../../models/shipping';
 import { ShippingService } from './shipping.service';
 
@@ -12,7 +12,7 @@ describe('ShippingService', () => {
   let http: HttpTestingController;
 
   const product = {
-    ...productsItems[0],
+    ...testProduct(),
     id: '665f1a2b3c4d5e6f7a8b9c0d',
   };
 
@@ -188,7 +188,7 @@ describe('ShippingService', () => {
   it('rejeita IDs de produtos que não são ObjectIds', () => {
     let message = '';
 
-    service.quote(productsItems[0], 1, '21060903').subscribe({
+    service.quote(testProduct(), 1, '21060903').subscribe({
       error: (error: Error) => (message = error.message),
     });
 

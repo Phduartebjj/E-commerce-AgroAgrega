@@ -1,88 +1,75 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { render, screen } from '@testing-library/angular';
-import { productsItems } from '../../data/products';
-import {
-  applyDailyFlashOffers,
-  ProductService,
-  selectDailyPopularProducts,
-} from './product.service';
+import { apiProduct } from '@mocks/product-fixtures';
+import { environment } from '../../../../environments/environment';
+import { mapApiProduct, ProductService, selectDailyPopularProducts } from './product.service';
 
-// Verifica o catálogo, a busca de produtos e as ofertas diárias.
 describe('ProductService', () => {
   let service: ProductService;
+  let http: HttpTestingController;
+
+  function expectPage(page: number) {
+    return http.expectOne(req => req.method === 'GET' && req.url === `${environment.apiUrl}/products` &&
+      req.params.get('page') === String(page) && req.params.get('limit') === '100');
+  }
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
     service = TestBed.inject(ProductService);
   });
 
-  it('deve ser criado', () => {
-    expect(service).toBeTruthy();
+  afterEach(() => http.verify());
+
+  it('publica todas as páginas juntas e mantém preços e ofertas da API', () => {
+    const products = service.getProducts();
+    expect(products()).toEqual([]);
+    expect(service.catalogLoading()).toBe(true);
+    const items = Array.from({ length: 100 }, (_, index) => apiProduct(index));
+    expectPage(1).flush({ success: true, data: { items, total: 101, page: 1, limit: 100 } });
+    expect(products()).toEqual([]);
+
+    const offer = {
+      ...apiProduct(100), priceCents: 8000, originalPriceCents: 10000,
+      flashOffer: { discountPercent: 20, endsAt: '2030-12-31T12:00:00Z' },
+    };
+    expectPage(2).flush({ success: true, data: { items: [offer], total: 101, page: 2, limit: 100 } });
+
+    expect(service.catalogLoading()).toBe(false);
+    expect(products()).toHaveLength(101);
+    expect(products().filter(p => p.flashOffer)).toEqual([expect.objectContaining({
+      id: offer.id, price: 80, originalPrice: 100, flashOfferDiscount: 20, flashOfferDate: '2030-12-31',
+    })]);
+    expect(service.getProductById(items[0].id)?.price).toBe(750);
   });
 
-  it('deve encontrar um produto pelo ID', () => {
-    const products = service.getProducts()();
-    const targetProduct = products[0];
-    const found = service.getProductById(targetProduct.id);
-
-    expect(found).toBeDefined();
-    expect(found?.id).toBe(targetProduct.id);
+  it('limpa dados anteriores quando uma atualização falha', () => {
+    const item = apiProduct(1);
+    expectPage(1).flush({ success: true, data: { items: [item], total: 1, page: 1, limit: 100 } });
+    expect(service.getProducts()()).toHaveLength(1);
+    service.loadProducts();
+    expectPage(1).flush({}, { status: 503, statusText: 'Service Unavailable' });
+    expect(service.getProducts()()).toEqual([]);
+    expect(service.catalogError()).toContain('Não foi possível carregar os produtos');
+    expect(service.catalogLoading()).toBe(false);
   });
 
-  it('deve expor o catálogo expandido com produtos únicos e completos', () => {
-    const products = service.getProducts()();
-    const productIds = products.map((product) => product.id);
-    const productImages = products.map((product) => product.images[0]);
-
-    expect(products).toHaveLength(52);
-    expect(new Set(productIds).size).toBe(products.length);
-    expect(new Set(productImages).size).toBe(products.length);
-    expect(products.every((product) => product.images.length > 0)).toBe(true);
-    expect(
-      productImages.every((image) => image.includes('assets/images/generated-products/product-')),
-    ).toBe(true);
-    expect(products.every((product) => (product.weeklySales ?? 0) > 0)).toBe(true);
+  it('atualiza o produto com o resumo de avaliações recebido da API', () => {
+    const item = apiProduct(1);
+    expectPage(1).flush({ success: true, data: { items: [item], total: 1, page: 1, limit: 100 } });
+    service.applyReviewSummary(item.id, {
+      id: 'review', authorName: 'Cliente', stars: 5, text: 'Muito bom!', createdAt: '2026-01-01',
+    }, 4.8, 2);
+    expect(service.getProductById(item.id)).toMatchObject({
+      rating: 4.8, reviewCount: 2, reviews: [{ text: 'Muito bom!', stars: 5 }],
+    });
   });
+});
 
-  it('deve manter cada categoria do catálogo bem representada', () => {
-    const products = service.getProducts()();
-
-    for (const category of service.getProductCategories()) {
-      expect(
-        products.filter((product) => product.category === category).length,
-      ).toBeGreaterThanOrEqual(10);
-    }
-  });
-
-  it('deve criar doze ofertas relâmpago determinísticas para cada dia', () => {
-    const date = new Date(2026, 8, 15, 10);
-    const firstResult = applyDailyFlashOffers(productsItems, date);
-    const secondResult = applyDailyFlashOffers(productsItems, date);
-    const firstOffers = firstResult.filter((product) => product.flashOffer);
-    const secondOffers = secondResult.filter((product) => product.flashOffer);
-
-    expect(firstOffers).toHaveLength(12);
-    expect(firstOffers.map((product) => product.id)).toEqual(
-      secondOffers.map((product) => product.id),
-    );
-    expect(firstOffers.every((product) => product.originalPrice! > product.price)).toBe(true);
-    expect(firstOffers.every((product) => product.flashOfferDate === '2026-09-15')).toBe(true);
-  });
-
-  it('deve trocar todos os produtos relâmpago no dia seguinte', () => {
-    const todayOffers = applyDailyFlashOffers(productsItems, new Date(2026, 8, 15))
-      .filter((product) => product.flashOffer)
-      .map((product) => product.id);
-    const tomorrowOffers = applyDailyFlashOffers(productsItems, new Date(2026, 8, 16))
-      .filter((product) => product.flashOffer)
-      .map((product) => product.id);
-
-    expect(tomorrowOffers).toHaveLength(12);
-    expect(tomorrowOffers.some((productId) => todayOffers.includes(productId))).toBe(false);
-  });
-
+describe('selectDailyPopularProducts', () => {
   it('deve renovar os mais procurados diariamente sem repetir os itens do dia anterior', () => {
-    const products = service.getProducts()();
+    const products = Array.from({ length: 40 }, (_, i) => mapApiProduct(apiProduct(i)));
     const selections = Array.from({ length: 7 }, (_, day) =>
       selectDailyPopularProducts(products, new Date(2026, 8, 21 + day, 12), 8),
     );
@@ -113,24 +100,5 @@ describe('ProductService', () => {
     const todayHomeIds = new Set(todayHome.map((product) => product.id));
     expect(todayHome).toHaveLength(6);
     expect(tomorrowHome.some((product) => todayHomeIds.has(product.id))).toBe(false);
-  });
-
-  it('deve adicinar uma avaliacao e recalcular a classificacao do produto', () => {
-    const products = service.getProducts()();
-    const targetProduct = products[0];
-    const initialReviewsCount = targetProduct.reviews?.length ?? 0;
-
-    service.addReview(targetProduct.id, {
-      stars: 5,
-      text: 'Excelente qualidade!',
-      author: 'Tester',
-    });
-
-    const updatedProduct = service.getProductById(targetProduct.id);
-    expect(updatedProduct).toBeDefined();
-    expect(updatedProduct?.reviews?.length).toBe(initialReviewsCount + 1);
-    expect(updatedProduct?.reviews?.[0].text).toBe('Excelente qualidade!');
-    expect(updatedProduct?.reviews?.[0].stars).toBe(5);
-    expect(typeof updatedProduct?.rating).toBe('number');
   });
 });

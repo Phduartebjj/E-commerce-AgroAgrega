@@ -12,12 +12,13 @@ import {
   PLATFORM_ID,
   signal,
 } from '@angular/core';
-import { Observable, catchError, map, of, throwError } from 'rxjs';
-import { productsItems } from '../../data/products';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { EMPTY, Observable, catchError, expand, finalize, map, of, reduce, tap, throwError } from 'rxjs';
 import { ProductCategory, ProductModel, ReviewModel } from '../../../models/product';
-import type { BrandOption } from '../../../models/product';
 import { environment } from '../../../../environments/environment';
 import type { ApiSuccessResponse } from '../../models/api-response.model';
+
+export const CATALOG_ERROR = 'Não foi possível carregar os produtos.';
 
 export type CatalogSortOrder =
   | 'mais_vendidos'
@@ -54,7 +55,6 @@ export interface ProductCatalogResponse {
     maxPrice: number;
     categoryCounts: Record<string, number>;
   };
-  localFallback?: boolean;
 }
 
 export interface ProductReviewRecord {
@@ -149,45 +149,66 @@ export class ProductService {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly http = inject(HttpClient, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
-  private readonly baseProducts = signal<ProductModel[]>(productsItems);
+  private readonly baseProducts = signal<ProductModel[]>([]);
   private readonly catalogDate = signal(new Date());
-  private readonly storageKey = 'agroagrega-catalog-v1';
   private refreshTimer?: ReturnType<typeof setTimeout>;
-  private readonly products = computed(() =>
-    applyDailyFlashOffers(this.baseProducts(), this.catalogDate()),
-  );
+  readonly catalogLoading = signal(!isPlatformBrowser(this.platformId));
+  readonly catalogError = signal('');
 
   constructor() {
-    if (isPlatformBrowser(this.platformId)) {
-      try {
-        const saved = JSON.parse(localStorage.getItem(this.storageKey) ?? 'null');
-        if (Array.isArray(saved) && saved.every((product) => typeof product.id === 'string' &&
-          typeof product.title === 'string' && Number.isFinite(product.price) && Array.isArray(product.images))) {
-          this.baseProducts.set(saved);
-        }
-      } catch { /* Keep the bundled catalog if local data is unavailable. */ }
+    if (this.hasApiClient) {
+      this.loadProducts();
       this.scheduleNextDailyRefresh();
       this.destroyRef.onDestroy(() => clearTimeout(this.refreshTimer));
     }
   }
 
+  loadProducts(): void {
+    if (!this.hasApiClient || this.catalogLoading()) return;
+
+    this.catalogLoading.set(true);
+    this.catalogError.set('');
+    this.getCatalogApi().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.catalogLoading.set(false)),
+    ).subscribe({
+      next: (products) => {
+        this.baseProducts.set(products);
+        this.catalogError.set('');
+      },
+      error: () => this.clearCatalog(),
+    });
+  }
+
+  private clearCatalog(): void {
+    this.baseProducts.set([]);
+    this.catalogError.set(CATALOG_ERROR);
+  }
+
+  private handleRequestError(error: unknown): void {
+    if (this.catalogLoading()) return; // The full reload handles its own errors.
+    // A rejected query or unknown product doesn't invalidate the rest of the catalog.
+    if (error instanceof HttpErrorResponse && error.status >= 400 && error.status < 500) return;
+    this.clearCatalog();
+  }
+
   getProducts() {
-    return this.products;
+    return this.baseProducts.asReadonly();
   }
 
   get hasApiClient(): boolean {
-    return this.http !== null;
+    return this.http !== null && isPlatformBrowser(this.platformId);
   }
 
   getCatalog(query: ProductCatalogQuery): Observable<ProductCatalogResponse> {
     if (!this.http || !isPlatformBrowser(this.platformId)) {
-      return of(this.filterLocalCatalog(query));
+      return throwError(() => new Error(CATALOG_ERROR));
     }
 
     let params = new HttpParams()
       .set('sort', this.toApiSort(query.sort))
       .set('page', String(query.page))
-      .set('limit', String(query.limit));
+      .set('limit', Math.min(query.limit, 100));
 
     if (query.category !== 'Todos') {
       params = params.set('category', query.category);
@@ -211,6 +232,7 @@ export class ProductService {
     return this.http
       .get<ApiSuccessResponse<ProductApiList>>(`${environment.apiUrl}/products`, { params })
       .pipe(
+        tap({ error: (error) => this.handleRequestError(error) }),
         map((response) => {
           if (response?.success !== true || !response.data) {
             throw new Error('A API retornou uma lista de produtos inválida.');
@@ -225,34 +247,14 @@ export class ProductService {
               total: data.total,
               totalPages: Math.max(1, Math.ceil(data.total / data.limit)),
             },
-            localFallback: false,
           };
-        }),
-        catchError((error: unknown) => {
-          if (!(error instanceof HttpErrorResponse) ||
-              (error.status !== 0 && error.status < 500)) {
-            return throwError(() => error);
-          }
-
-          console.warn('A API do catálogo está indisponível; usando os produtos locais.', error);
-          return of(this.filterLocalCatalog(query));
         }),
       );
   }
 
   getProductDetails(id: string): Observable<ProductModel> {
     if (!this.http || !isPlatformBrowser(this.platformId)) {
-      const product = this.getProductById(id);
-      return product
-        ? of(product)
-        : throwError(
-            () =>
-              new HttpErrorResponse({
-                status: 404,
-                statusText: 'Not Found',
-                error: { error: { code: 'PRODUCT_NOT_FOUND', message: 'Produto não encontrado.' } },
-              }),
-          );
+      return throwError(() => new Error('Não foi possível carregar o produto.'));
     }
 
     return this.http
@@ -260,25 +262,12 @@ export class ProductService {
         `${environment.apiUrl}/products/${encodeURIComponent(id)}`,
       )
       .pipe(
+        tap({ error: (error) => this.handleRequestError(error) }),
         map((response) => {
           if (response?.success !== true || !response.data) {
             throw new Error('A API retornou um produto inválido.');
           }
           return mapApiProduct(response.data);
-        }),
-        catchError((error: unknown) => {
-          if (!(error instanceof HttpErrorResponse) ||
-              (error.status !== 0 && error.status < 500)) {
-            return throwError(() => error);
-          }
-
-          const product = this.getProductById(id);
-          if (product) {
-            console.warn('A API do produto está indisponível; usando o produto local.', error);
-            return of(product);
-          }
-
-          return throwError(() => error);
         }),
       );
   }
@@ -395,63 +384,30 @@ export class ProductService {
   }
 
   getDailyPopularProducts(count: number) {
-    return computed(() => selectDailyPopularProducts(this.products(), this.catalogDate(), count));
+    return computed(() => selectDailyPopularProducts(this.baseProducts(), this.catalogDate(), count));
   }
 
   getProductById(id: string): ProductModel | undefined {
-    return this.products().find((product) => product.id === id);
-  }
-
-  getBaseProductById(id: string): ProductModel | undefined {
     return this.baseProducts().find((product) => product.id === id);
   }
 
-  /**
-   * Lista produtos via API (GET /products). Somente admin.
-   */
   getCatalogApi(): Observable<ProductModel[]> {
-    if (!this.http || !isPlatformBrowser(this.platformId)) {
-      return of(this.baseProducts());
-    }
+    const fetchPage = (page: number) => this.getCatalog({
+      category: 'Todos', search: '', brands: [], maxPrice: Infinity, minRating: 0,
+      offers: false, offerTab: 'all', sort: 'mais_vendidos', page, limit: 100,
+    });
 
-    return this.http
-      .get<ApiSuccessResponse<{ items: ProductApiRecord[] }>>(
-        `${environment.apiUrl}/products`,
-        {
-          params: {
-            sort: 'relevant',
-            page: '1',
-            limit: '100',
-          },
-        },
-      )
-      .pipe(
-        map((response) => {
-          if (response?.success !== true || !response.data) {
-            throw new Error('A API retornou uma resposta inválida.');
-          }
-          return response.data.items.map(mapApiProduct);
-        }),
-        catchError((error: unknown) => {
-          console.warn('Não foi possível carregar produtos da API; usando dados locais.', error);
-          return of(this.baseProducts());
-        }),
-      );
-  }
-
-  saveProduct(product: ProductModel): boolean {
-    if (!product.title.trim() || !Number.isFinite(product.price) || product.price <= 0 ||
-        !this.getProductCategories().includes(product.category)) return false;
-    const entry = { ...product, title: product.title.trim(), price: Math.round(product.price * 100) / 100 };
-    const exists = this.baseProducts().some((item) => item.id === entry.id);
-    this.baseProducts.update((items) => exists ? items.map((item) => item.id === entry.id ? entry : item) : [...items, entry]);
-    this.persistCatalog();
-    return true;
-  }
-
-  deleteProduct(id: string): void {
-    this.baseProducts.update((items) => items.filter((item) => item.id !== id));
-    this.persistCatalog();
+    return fetchPage(1).pipe(
+      expand(({ pagination, items }) =>
+        items.length && pagination.page < pagination.totalPages
+          ? fetchPage(pagination.page + 1)
+          : EMPTY,
+      ),
+      reduce((all, page) => {
+        all.push(...page.items);
+        return all;
+      }, [] as ProductModel[]),
+    );
   }
 
   /**
@@ -586,90 +542,6 @@ export class ProductService {
       );
   }
 
-  private persistCatalog(): void {
-    if (isPlatformBrowser(this.platformId)) localStorage.setItem(this.storageKey, JSON.stringify(this.baseProducts()));
-  }
-
-  private filterLocalCatalog(query: ProductCatalogQuery): ProductCatalogResponse {
-    const normalize = (value: string) =>
-      value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR');
-    let filtered = [...this.products()];
-
-    if (query.category !== 'Todos') {
-      filtered = filtered.filter((product) => product.category === query.category);
-    }
-    if (query.search.trim()) {
-      const search = normalize(query.search.trim());
-      filtered = filtered.filter((product) =>
-        normalize(`${product.title} ${product.category} ${product.description} ${product.brand ?? ''}`)
-          .includes(search),
-      );
-    }
-    if (query.brands.length) {
-      filtered = filtered.filter((product) => query.brands.includes(product.brand ?? 'none'));
-    }
-    filtered = filtered.filter(
-      (product) => product.price <= query.maxPrice && product.rating >= query.minRating,
-    );
-    if (query.offers || query.offerTab !== 'all') {
-      filtered = filtered.filter((product) => product.flashOffer === true);
-    }
-    if (query.offerTab === 'ending') {
-      const today = new Date();
-      const todayKey = [
-        today.getFullYear(),
-        String(today.getMonth() + 1).padStart(2, '0'),
-        String(today.getDate()).padStart(2, '0'),
-      ].join('-');
-      filtered = filtered.filter((product) => product.flashOfferDate === todayKey);
-    }
-    if (query.minDiscount !== undefined) {
-      const minimumDiscount = query.minDiscount;
-      filtered = filtered.filter(
-        (product) => (product.flashOfferDiscount ?? 0) >= minimumDiscount,
-      );
-    }
-
-    filtered.sort((first, second) => {
-      switch (query.sort) {
-        case 'melhor_avaliados':
-          return second.rating - first.rating || (second.weeklySales ?? 0) - (first.weeklySales ?? 0);
-        case 'menor_preco':
-          return first.price - second.price;
-        case 'maior_preco':
-          return second.price - first.price;
-        default:
-          return (second.weeklySales ?? 0) - (first.weeklySales ?? 0) || second.rating - first.rating;
-      }
-    });
-
-    const total = filtered.length;
-    const limit = Math.max(1, Math.min(100, Math.trunc(query.limit)));
-    const page = Math.max(1, Math.trunc(query.page));
-    const offset = (page - 1) * limit;
-    const brands = [...new Set(this.products()
-      .map((product) => product.brand)
-      .filter((brand): brand is NonNullable<ProductModel['brand']> => Boolean(brand && brand !== 'none')))]
-      .sort((first, second) => first.localeCompare(second, 'pt-BR'));
-    const categoryCounts = Object.fromEntries(
-      this.getProductCategories().map((category) => [
-        category,
-        this.products().filter((product) => product.category === category).length,
-      ]),
-    );
-
-    return {
-      items: filtered.slice(offset, offset + limit),
-      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
-      facets: {
-        brands,
-        maxPrice: Math.max(...this.products().map((product) => product.price), 0),
-        categoryCounts,
-      },
-      localFallback: true,
-    };
-  }
-
   getProductCategories(): ProductCategory[] {
     return ['Agricultura de Precisão', 'Irrigação', 'Pecuária', 'Insumos', 'Ferramentas'];
   }
@@ -701,7 +573,6 @@ export class ProductService {
         };
       }),
     );
-    this.persistCatalog();
   }
 
   private scheduleNextDailyRefresh(): void {
@@ -711,54 +582,10 @@ export class ProductService {
 
     this.refreshTimer = setTimeout(() => {
       this.catalogDate.set(new Date());
+      this.loadProducts();
       this.scheduleNextDailyRefresh();
     }, delay);
   }
-}
-
-export function applyDailyFlashOffers(
-  products: ProductModel[],
-  date: Date,
-  offerCount = 12,
-): ProductModel[] {
-  const normalizedProducts = products.map((product) => ({
-    ...product,
-    flashOffer: false,
-    flashOfferDiscount: undefined,
-    flashOfferDate: undefined,
-  }));
-  const eligibleProducts = normalizedProducts
-    .filter((product) => product.originalPrice === undefined)
-    .sort((first, second) => stableProductHash(first.id) - stableProductHash(second.id));
-
-  if (eligibleProducts.length === 0 || offerCount <= 0) {
-    return normalizedProducts;
-  }
-
-  const safeOfferCount = Math.min(Math.trunc(offerCount), eligibleProducts.length);
-  const dayNumber = Math.floor(
-    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000,
-  );
-  const startIndex = (dayNumber * safeOfferCount) % eligibleProducts.length;
-  const discountOptions = [12, 15, 18, 20, 22, 25, 28, 30];
-  const dailyOffers = new Map<string, ProductModel>();
-  const dateKey = formatDateKey(date);
-
-  for (let index = 0; index < safeOfferCount; index += 1) {
-    const product = eligibleProducts[(startIndex + index) % eligibleProducts.length];
-    const discount = discountOptions[(dayNumber + index) % discountOptions.length];
-
-    dailyOffers.set(product.id, {
-      ...product,
-      originalPrice: product.price,
-      price: Number((product.price * (1 - discount / 100)).toFixed(2)),
-      flashOffer: true,
-      flashOfferDiscount: discount,
-      flashOfferDate: dateKey,
-    });
-  }
-
-  return normalizedProducts.map((product) => dailyOffers.get(product.id) ?? product);
 }
 
 export function selectDailyPopularProducts(
@@ -790,22 +617,4 @@ export function selectDailyPopularProducts(
     { length: safeCount },
     (_, index) => popularPool[(startIndex + index) % popularPool.length],
   );
-}
-
-function stableProductHash(value: string): number {
-  let hash = 0;
-
-  for (let index = 0; index < value.length; index += 1) {
-    hash = (hash * 31 + value.charCodeAt(index)) | 0;
-  }
-
-  return Math.abs(hash);
-}
-
-function formatDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
 }

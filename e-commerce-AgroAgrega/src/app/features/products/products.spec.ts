@@ -1,13 +1,10 @@
+import { apiProduct } from '@mocks/product-fixtures';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
 import { ProductService } from '@core/services/product/product.service';
-import type {
-  ProductCatalogQuery,
-  ProductCatalogResponse,
-} from '@core/services/product/product.service';
 
 import { formatFlashOfferCountdown, ProductsComponent } from './products';
 
@@ -16,41 +13,35 @@ describe('ProductsComponent', () => {
   let component: ProductsComponent;
   let fixture: ComponentFixture<ProductsComponent>;
   let httpTesting: HttpTestingController;
-  let useApiCatalog: boolean;
+  const items = Array.from({ length: 52 }, (_, i) => apiProduct(i));
+  let params: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
+
+  function flushPage(page: number) {
+    fixture.detectChanges();
+    const offset = (page - 1) * 12;
+    httpTesting.expectOne(req => req.url.endsWith('/products') &&
+      req.params.get('limit') === '12' && req.params.get('page') === String(page))
+      .flush({ success: true, data: { items: items.slice(offset, offset + 12), total: items.length, page, limit: 12 } });
+    fixture.detectChanges();
+  }
 
   beforeEach(async () => {
-    useApiCatalog = false;
+    params = new BehaviorSubject(convertToParamMap({}));
     await TestBed.configureTestingModule({
       imports: [ProductsComponent],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { queryParamMap: params, snapshot: { queryParamMap: params.value } } },
+      ],
     }).compileComponents();
 
-    const productService = TestBed.inject(ProductService);
-    vi.spyOn(productService, 'getCatalog').mockImplementation((query: ProductCatalogQuery) => {
-      const allProducts = [...productService.getProducts()()].sort(
-        (first, second) =>
-          (second.weeklySales ?? 0) - (first.weeklySales ?? 0) ||
-          second.rating - first.rating,
-      );
-      const offset = (query.page - 1) * query.limit;
-      const items = allProducts.slice(offset, offset + query.limit);
-      const response: ProductCatalogResponse = {
-        items,
-        pagination: {
-          page: query.page,
-          limit: query.limit,
-          total: allProducts.length,
-          totalPages: Math.max(1, Math.ceil(allProducts.length / query.limit)),
-        },
-        facets: { brands: [], maxPrice: 5000, categoryCounts: {} },
-        localFallback: !useApiCatalog,
-      };
-      return of(response);
-    });
     httpTesting = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(ProductsComponent);
     component = fixture.componentInstance;
-    await fixture.whenStable();
+    fixture.detectChanges();
+    httpTesting.expectOne(req => req.url.endsWith('/products') && req.params.get('limit') === '100')
+      .flush({ success: true, data: { items, total: items.length, page: 1, limit: 100 } });
+    flushPage(1);
   });
 
   afterEach(() => {
@@ -64,9 +55,9 @@ describe('ProductsComponent', () => {
 
   it('deve iniciar com todas as categorias e paginação numerada', () => {
     expect(component.selectedCategory()).toBe('Todos');
-    expect(component.filteredProducts()).toHaveLength(52);
+    expect(component.filteredProducts()).toHaveLength(12);
     expect(component.featuredProducts()).toHaveLength(8);
-    expect(component.visibleProducts()).toHaveLength(5);
+    expect(component.visibleProducts()).toHaveLength(4);
     expect(component.currentPage()).toBe(1);
     expect(component.totalPages()).toBe(5);
     expect(component.pageNumbers()).toEqual([1, 2, 3, 4, 5]);
@@ -75,9 +66,10 @@ describe('ProductsComponent', () => {
       ...component.featuredProducts().map((product) => product.id),
       ...component.visibleProducts().map((product) => product.id),
     ]);
-    expect(firstPageIds.size).toBe(13);
+    expect(firstPageIds.size).toBe(12);
 
     component.goToPage(2);
+    flushPage(2);
 
     expect(component.currentPage()).toBe(2);
     expect(component.visibleProducts()).toHaveLength(12);
@@ -86,9 +78,10 @@ describe('ProductsComponent', () => {
 
   it('deve manter uma página final parcial e rejeitar números de página inválidos', () => {
     component.goToPage(5);
+    flushPage(5);
 
     expect(component.currentPage()).toBe(5);
-    expect(component.visibleProducts()).toHaveLength(3);
+    expect(component.visibleProducts()).toHaveLength(4);
 
     for (const invalidPage of [0, 6, 1.5, Number.NaN]) {
       component.goToPage(invalidPage);
@@ -96,30 +89,42 @@ describe('ProductsComponent', () => {
     }
   });
 
-  it('deve exibir páginas da API sem sobrepor os destaques e o grid', async () => {
-    useApiCatalog = true;
-
+  it('exibe páginas filtradas pela API e não mostra o catálogo completo em caso de erro', () => {
+    expect(component.maxPriceFilter()).toBe(1000);
+    component.selectedBrands.set(['AgroSense']);
+    fixture.detectChanges();
+    httpTesting.expectOne(req => req.url.endsWith('/products') && req.params.get('brand') === 'AgroSense')
+      .flush({ success: true, data: { items: items.slice(0, 12), total: 20, page: 1, limit: 12 } });
+    fixture.detectChanges();
+    expect(component.totalPages()).toBe(2);
+    expect(component.visibleProducts()).toHaveLength(12);
     component.goToPage(2);
     fixture.detectChanges();
-    await fixture.whenStable();
-    expect(component.visibleProducts()).toHaveLength(12);
+    httpTesting.expectOne(req => req.params.get('page') === '2')
+      .flush({}, { status: 503, statusText: 'Service Unavailable' });
+    fixture.detectChanges();
+    expect(component.visibleProducts()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('app-product-card')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar os produtos');
 
+    component.selectedBrands.set([]);
     component.goToPage(1);
     fixture.detectChanges();
-    await fixture.whenStable();
-    expect(component.featuredProducts()).toHaveLength(8);
-    expect(component.visibleProducts()).toHaveLength(4);
-    expect(
-      new Set([
-        ...component.featuredProducts().map((product) => product.id),
-        ...component.visibleProducts().map((product) => product.id),
-      ]).size,
-    ).toBe(12);
+    expect(component.products()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('app-product-card')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar os produtos');
+  });
 
-    component.goToPage(5);
+  it('mostra apenas ofertas marcadas pela API mesmo fora da primeira página', () => {
+    const offer = { ...apiProduct(52), flashOffer: { discountPercent: 25, endsAt: '2030-01-01T12:00:00Z' } };
+    TestBed.inject(ProductService).loadProducts();
+    httpTesting.expectOne(req => req.url.endsWith('/products')).flush({
+      success: true, data: { items: [...items, offer], page: 1, total: items.length + 1, limit: 100 },
+    });
+    params.next(convertToParamMap({ offers: 'true' }));
     fixture.detectChanges();
-    await fixture.whenStable();
-    expect(component.visibleProducts()).toHaveLength(4);
+    expect(component.visibleProducts().map(p => p.id)).toEqual([offer.id]);
+    expect(fixture.nativeElement.querySelector('.offer-card__discount').textContent).toContain('25%');
   });
 
   it('deve reiniciar para a primeira página quando a ordenação mudar', () => {
@@ -146,7 +151,7 @@ describe('ProductsComponent', () => {
     expect(host.textContent).not.toContain('Carregar mais');
     expect(host.textContent).toContain('52 produtos encontrados');
     expect(featuredCards).toHaveLength(8);
-    expect(host.querySelectorAll('#catalog-product-grid app-product-card')).toHaveLength(5);
+    expect(host.querySelectorAll('#catalog-product-grid app-product-card')).toHaveLength(4);
     expect(host.querySelectorAll('.carousel-controls button')).toHaveLength(2);
     expect(host.querySelector('#catalog-search-input')).toBeNull();
   });

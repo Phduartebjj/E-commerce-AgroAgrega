@@ -1,3 +1,5 @@
+import { signal } from '@angular/core';
+import { testProduct } from '@mocks/product-fixtures';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -11,7 +13,7 @@ import { TokenAuth } from '../../core/services/auth/token.service';
 import type { ShippingQuote } from '../../models/shipping';
 
 describe('ProductDetails', () => {
-  const productId = '1dsoifjasdf-1234-5678-90ab-cdefghijklmn';
+  const productId = 'station-test';
   const shippingProductId = '507f1f77bcf86cd799439011';
   const referenceId = 'agro-040';
   let component: ProductDetails;
@@ -70,8 +72,15 @@ describe('ProductDetails', () => {
       ],
     }).compileComponents();
     const productService = TestBed.inject(ProductService);
+    const products = [
+      testProduct({ id: productId, title: 'Estação Meteorológica' }),
+      ...[3, 1, 5, 2, 4].map(weeklySales => testProduct({ id: 'sensor-' + weeklySales, weeklySales })),
+      testProduct({ id: 'seeds', category: 'Insumos', brand: 'Biomatrix', title: 'Sementes' }),
+      testProduct({ id: referenceId, category: 'Insumos', title: 'Adubo', price: 112.43, originalPrice: 128.9, rating: 4.6 }),
+    ];
+    vi.spyOn(productService, 'getProducts').mockReturnValue(signal(products));
     vi.spyOn(productService, 'getProductDetails').mockImplementation((id) => {
-      const product = productService.getProductById(id);
+      const product = products.find(item => item.id === id);
       return product
         ? of(product)
         : throwError(
@@ -96,7 +105,7 @@ describe('ProductDetails', () => {
 
   it('carrega o produto da rota e apresenta seu conteúdo real', () => {
     expect(component.id).toBe(productId);
-    expect(component.product?.title).toBe('Kit Estação Meteorológica Inteligente AgroSense Pro');
+    expect(component.product?.title).toBe('Estação Meteorológica');
     expect(fixture.nativeElement.querySelector('h1').textContent).toContain(component.product!.title);
     expect(component.displaySku).toBe(productId);
     expect(component.isReferenceProduct).toBe(false);
@@ -123,9 +132,19 @@ describe('ProductDetails', () => {
     expect(component.displaySpecifications).toContainEqual({ label: 'Código do produto', value: productId });
   });
 
+  it('remove o detalhe anterior e distingue indisponibilidade de um produto inexistente', () => {
+    vi.spyOn(TestBed.inject(ProductService), 'getProductDetails')
+      .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    navigateTo(referenceId);
+    expect(component.product).toBeUndefined();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar o produto');
+    expect(fixture.nativeElement.textContent).not.toContain('Produto não encontrado');
+    expect(fixture.nativeElement.querySelector('.related-product')).toBeNull();
+  });
+
   it('mantém galeria e informações disponíveis para todos os produtos', () => {
     const products = TestBed.inject(ProductService).getProducts()();
-    expect(products).toHaveLength(52);
+    expect(products.length).toBeGreaterThan(0);
     for (const product of products) {
       component.product = product;
       expect(component.galleryViews.length).toBeGreaterThanOrEqual(2);
@@ -413,6 +432,7 @@ describe('ProductDetails', () => {
     const host = fixture.nativeElement as HTMLElement;
     const cards = Array.from(host.querySelectorAll<HTMLAnchorElement>('.related-product'));
     expect(cards).toHaveLength(4);
+    expect(component.relatedProducts.map(p => p.weeklySales)).toEqual([5, 4, 3, 2]);
     for (const [index, card] of cards.entries()) {
       const related = component.sidebarRelatedProducts[index];
       expect(related.id).not.toBe(component.product!.id);

@@ -120,6 +120,7 @@ export const routes: Routes = [
     path: 'orders/:id',
     loadComponent: () =>
       import('./features/orders/order-details/order-details').then((module) => module.OrderDetails),
+    canActivate: [authGuard],
   },
 
   {

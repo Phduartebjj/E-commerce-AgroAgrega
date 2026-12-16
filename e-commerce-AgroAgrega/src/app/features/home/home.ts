@@ -13,7 +13,7 @@ import { ProductService } from '@core/services/product/product.service';
   styleUrl: './home.css',
 })
 export class Home {
-  private readonly productService = inject(ProductService);
+  protected readonly productService = inject(ProductService);
 
   readonly produtosDestaque = this.productService.getProducts();
 
@@ -22,6 +22,4 @@ export class Home {
       .sort((a, b) => (b.weeklySales ?? 0) - (a.weeklySales ?? 0))
       .slice(0, 6),
   );
-
-
 }
