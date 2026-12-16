@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { catchError, finalize, of } from 'rxjs';
-import { ProductService } from '@core/services/product/product.service';
+import { CATALOG_ERROR, ProductService } from '@core/services/product/product.service';
 import { ProductCategory, ProductModel } from '@models/product';
 import { AuthAdminService } from '@core/services/auth/auth-admin.service';
 import { Auth } from '@core/services/auth/auth.service';
@@ -279,11 +279,10 @@ export class AdminComponent implements OnInit {
         this.adminProducts.set(products);
         this.productApiLoading.set(false);
       },
-      error: (error: unknown) => {
+      error: () => {
+        this.adminProducts.set([]);
         this.productApiLoading.set(false);
-        this.productApiError.set(
-          error instanceof Error ? error.message : 'Erro ao carregar produtos.',
-        );
+        this.productApiError.set(CATALOG_ERROR);
       },
     });
   }
@@ -355,7 +354,6 @@ export class AdminComponent implements OnInit {
   }
 
   editProduct(product: ProductModel): void {
-    product = this.productService.getBaseProductById(product.id) ?? product;
     this.editingProductId.set(product.id);
     this.productName.set(product.title);
     this.productPrice.set(product.price);

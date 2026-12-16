@@ -4,7 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Cart } from '@core/services/cart/cart.service';
 import { Auth } from '@core/services/auth/auth.service';
-import { ProductService } from '@core/services/product/product.service';
+import { testProduct } from '@mocks/product-fixtures';
 import { OrderService } from '@core/services/order/order.service';
 import { PaymentApiService } from '@core/services/payment-api.service';
 import { vi } from 'vitest';
@@ -93,7 +93,7 @@ describe('Checkout', () => {
       id: 'checkout-user', name: 'Pessoa Teste', email: 'checkout@example.test', role: 'USER', avatarPreset: 'farmer',
     });
     fixture.detectChanges();
-    cart.addCartItem(TestBed.inject(ProductService).getProducts()()[0]);
+    cart.addCartItem(testProduct());
     const request = vi.spyOn(TestBed.inject(PaymentApiService), 'createPreference');
     component.selectPaymentMethod(component.PaymentMethod.CreditCard);
     component.checkoutForm.patchValue({
