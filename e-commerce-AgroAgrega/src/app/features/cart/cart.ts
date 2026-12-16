@@ -1,12 +1,14 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, computed, inject, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Cart } from '../../core/services/cart/cart.service';
 import { getCouponValidationMessage } from '../../core/services/coupon/coupon.service';
 import { CartItemModel } from '../../models/cartItem';
 import { ProductModel } from '../../models/product';
 import { PrecoFormatadoPipe } from '../../shared/pipes/preco-formatado-pipe';
 import { RouterLink } from '@angular/router';
-import { ProductService } from '../../core/services/product/product.service';
+import { CATALOG_ERROR, ProductService } from '../../core/services/product/product.service';
+import type { ProductCatalogQuery } from '../../core/services/product/product.service';
 import { ProductCardComponent } from '../products/product-card/product-card';
 import { ProductComparisonComponent } from '../products/product-comparison/product-comparison';
 import { getPartnerStoreLogo } from '../../shared/constants/partner-stores';
@@ -25,7 +27,7 @@ interface CartGroup {
 export class CartComponent {
   private readonly cart = inject(Cart);
   protected readonly productService = inject(ProductService);
-  private readonly products = this.productService.getProducts();
+  private readonly destroyRef = inject(DestroyRef);
   private readonly platformId = inject(PLATFORM_ID);
 
   readonly cartItems = this.cart.getCartItems();
@@ -45,6 +47,9 @@ export class CartComponent {
   readonly shareFeedback = signal('');
   readonly couponFeedback = signal('');
   readonly couponApplying = signal(false);
+  private readonly recommendationCatalog = signal<ProductModel[]>([]);
+  readonly recommendationsLoading = signal(true);
+  readonly recommendationsError = signal('');
 
   readonly cartGroups = computed<CartGroup[]>(() => {
     const groups = new Map<string, CartItemModel[]>();
@@ -62,13 +67,57 @@ export class CartComponent {
 
   readonly recommendations = computed(() => {
     const cartIds = new Set(this.cartItems().map((item) => item.product.id));
-    return this.products().filter((product) => !cartIds.has(product.id)).slice(0, 5);
+    return this.recommendationCatalog()
+      .filter((product) => !cartIds.has(product.id))
+      .slice(0, 5);
   });
 
   readonly comparedProductIds = signal<Set<string>>(new Set());
+  private readonly comparedProductById = signal<Map<string, ProductModel>>(new Map());
   readonly comparisonOpen = signal(false);
   readonly comparisonAnnouncement = signal('');
-  readonly comparedProducts = computed(() => this.products().filter(product => this.comparedProductIds().has(product.id)));
+  readonly comparedProducts = computed(() =>
+    [...this.comparedProductIds()]
+      .map((id) => this.comparedProductById().get(id))
+      .filter((product): product is ProductModel => product !== undefined),
+  );
+
+  constructor() {
+    if (!this.productService.hasApiClient) {
+      this.recommendationsLoading.set(false);
+      return;
+    }
+
+    this.productService.getCatalog(this.createRecommendationQuery()).pipe(
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (response) => {
+        this.recommendationCatalog.set(response.items);
+        this.recommendationsError.set('');
+        this.recommendationsLoading.set(false);
+      },
+      error: () => {
+        this.recommendationCatalog.set([]);
+        this.recommendationsError.set(CATALOG_ERROR);
+        this.recommendationsLoading.set(false);
+      },
+    });
+  }
+
+  private createRecommendationQuery(): ProductCatalogQuery {
+    return {
+      category: 'Todos',
+      search: '',
+      brands: [],
+      maxPrice: Infinity,
+      minRating: 0,
+      offers: false,
+      offerTab: 'all',
+      sort: 'mais_vendidos',
+      page: 1,
+      limit: 6,
+    };
+  }
 
   isProductCompared(productId: string): boolean {
     return this.comparedProductIds().has(productId);
@@ -87,6 +136,9 @@ export class CartComponent {
       return;
     }
 
+    const nextProducts = new Map(this.comparedProductById());
+    nextProducts.set(product.id, product);
+    this.comparedProductById.set(nextProducts);
     this.comparedProductIds.set(new Set([...currentIds, product.id]));
     this.comparisonAnnouncement.set(
       `${product.title} foi adicionado à comparação. ${currentIds.size + 1} de 3 selecionados.`,
@@ -94,7 +146,10 @@ export class CartComponent {
   }
 
   removeComparedProduct(productId: string): void {
-    const product = this.products().find((item) => item.id === productId);
+    const product = this.comparedProductById().get(productId);
+    const nextProducts = new Map(this.comparedProductById());
+    nextProducts.delete(productId);
+    this.comparedProductById.set(nextProducts);
     const nextIds = new Set(this.comparedProductIds());
     nextIds.delete(productId);
     this.comparedProductIds.set(nextIds);
@@ -110,6 +165,7 @@ export class CartComponent {
 
   clearComparison(): void {
     this.comparedProductIds.set(new Set());
+    this.comparedProductById.set(new Map());
     this.comparisonOpen.set(false);
     this.comparisonAnnouncement.set('Seleção de comparação limpa.');
   }
