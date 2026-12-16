@@ -65,8 +65,8 @@ describe('ResetPassword', () => {
       'A senha deve ter pelo menos 8 caracteres.',
     );
 
-    component.resetForm.controls.password.setValue('12345678');
-    component.resetForm.controls.passwordConfirmation.setValue('87654321');
+    component.resetForm.controls.password.setValue('AgroSenha123!');
+    component.resetForm.controls.passwordConfirmation.setValue('SenhaAgro123!');
     component.onSubmit(submitEvent());
 
     expect(component.passwordConfirmationError()).toBe(
@@ -76,10 +76,32 @@ describe('ResetPassword', () => {
     expect(authApiMock.resetPassword).not.toHaveBeenCalled();
   });
 
+  it('deve rejeitar senhas sem os requisitos de complexidade', () => {
+    const weakPasswords = [
+      'agrosenha123!',
+      'AGROSENHA123!',
+      'AgroSenha!!',
+      'AgroSenha123',
+    ];
+
+    for (const password of weakPasswords) {
+      component.resetForm.controls.password.setValue(password);
+      component.resetForm.controls.passwordConfirmation.setValue(password);
+
+      component.onSubmit(submitEvent());
+
+      expect(component.passwordError()).toBe(
+        'A senha deve conter letra maiúscula, letra minúscula, número e caractere especial.',
+      );
+    }
+
+    expect(authApiMock.resetPassword).not.toHaveBeenCalled();
+  });
+
   it('não deve enviar a solicitação sem um token válido', () => {
     component.resetForm.setValue({
-      password: 'NovaSenha123',
-      passwordConfirmation: 'NovaSenha123',
+      password: 'NovaSenha123!',
+      passwordConfirmation: 'NovaSenha123!',
     });
 
     component.onSubmit(submitEvent());
@@ -92,15 +114,15 @@ describe('ResetPassword', () => {
     queryParams.set('token', validToken);
 
     component.resetForm.setValue({
-      password: 'Nova senha 123',
-      passwordConfirmation: 'Nova senha 123',
+      password: 'NovaSenha123!',
+      passwordConfirmation: 'NovaSenha123!',
     });
 
     component.onSubmit(submitEvent());
 
     expect(authApiMock.resetPassword).toHaveBeenCalledWith(
       validToken,
-      'Nova senha 123',
+      'NovaSenha123!',
     );
     expect(component.submitted()).toBe(true);
     expect(component.submitting()).toBe(false);
@@ -114,8 +136,8 @@ describe('ResetPassword', () => {
     );
 
     component.resetForm.setValue({
-      password: 'NovaSenha123',
-      passwordConfirmation: 'NovaSenha123',
+      password: 'NovaSenha123!',
+      passwordConfirmation: 'NovaSenha123!',
     });
 
     component.onSubmit(submitEvent());

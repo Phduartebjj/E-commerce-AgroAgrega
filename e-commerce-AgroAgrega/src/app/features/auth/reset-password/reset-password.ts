@@ -3,6 +3,12 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { AuthApiService } from '@core/services/auth/auth-api.service';
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  STRONG_PASSWORD_ERROR,
+  STRONG_PASSWORD_PATTERN,
+} from '@core/utils/password-validation';
 
 @Component({
   selector: 'app-reset-password',
@@ -32,8 +38,9 @@ export class ResetPassword {
       '',
       [
         Validators.required,
-        Validators.minLength(8),
-        Validators.maxLength(72),
+        Validators.minLength(PASSWORD_MIN_LENGTH),
+        Validators.maxLength(PASSWORD_MAX_LENGTH),
+        Validators.pattern(STRONG_PASSWORD_PATTERN),
       ],
     ],
 
@@ -84,6 +91,11 @@ export class ResetPassword {
       this.passwordError.set(
         'A senha deve ter no máximo 72 caracteres.',
       );
+      return;
+    }
+
+    if (this.resetForm.controls.password.hasError('pattern')) {
+      this.passwordError.set(STRONG_PASSWORD_ERROR);
       return;
     }
 

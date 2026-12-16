@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
+import { map } from 'rxjs';
 
 import { Auth } from '../auth.service';
 import { TokenAuth } from '../token.service';
@@ -9,11 +10,15 @@ export const authAdminGuard: CanActivateFn = (_route, state) => {
   const tokenAuth = inject(TokenAuth);
   const router = inject(Router);
 
-  if (auth.isLoggedIn() && tokenAuth.getUser()?.role === 'ADMIN') {
-    return true;
-  }
+  return auth.ensureSession().pipe(
+    map((loggedIn) => {
+      if (loggedIn && tokenAuth.getUser()?.role === 'ADMIN') {
+        return true;
+      }
 
-  return router.createUrlTree(['/admin/login'], {
-    queryParams: { returnUrl: state.url },
-  });
+      return router.createUrlTree(['/admin/login'], {
+        queryParams: { returnUrl: state.url },
+      });
+    }),
+  );
 };
