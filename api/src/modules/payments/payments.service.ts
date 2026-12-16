@@ -21,7 +21,7 @@ export class PaymentsService {
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<Order>,
     private readonly configService: ConfigService<Env, true>,
-  ) {}
+  ) { }
 
   async createPayment(orderId: string, userId: string) {
     const order = await this.findOwnedOrder(orderId, userId);
@@ -37,8 +37,10 @@ export class PaymentsService {
     }
     const idempotencyKey = await this.reservePreferenceRequest(orderId, userId, order);
     const [frontendUrl] = this.configService.getOrThrow('FRONTEND_URL', { infer: true });
+    const siteUrl = this.configService.get('FRONTEND_PUBLIC_URL', { infer: true }) ?? frontendUrl;
+    const siteBase = siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`;
     const backUrl = (result: string) => {
-      const url = new URL('/orders', frontendUrl);
+      const url = new URL('/orders', siteBase);
       url.searchParams.set('payment', result);
       url.searchParams.set('orderId', orderId);
       return url.toString();
