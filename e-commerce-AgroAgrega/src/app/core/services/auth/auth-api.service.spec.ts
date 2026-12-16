@@ -61,6 +61,89 @@ describe('AuthApiService', () => {
     expect(result).toEqual(expected);
   });
 
+  it('deve enviar credenciais no login', () => {
+    let result: unknown;
+
+    service.login('cliente@example.com', 'Senha123!').subscribe((response) => {
+      result = response;
+    });
+
+    const request = http.expectOne(`${authUrl}/login`);
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+    expect(request.request.body).toEqual({
+      email: 'cliente@example.com',
+      password: 'Senha123!',
+    });
+
+    request.flush({
+      success: true,
+      data: {
+        accessToken: 'api-access-token',
+        user: {
+          id: 'user-1',
+          name: 'Cliente API',
+          email: 'cliente@example.com',
+          role: 'USER',
+          avatarPreset: 'farmer',
+        },
+      },
+    });
+
+    expect(result).toBeDefined();
+  });
+
+  it('deve renovar a sessão enviando o cookie HttpOnly', () => {
+    let result: unknown;
+
+    service.refresh().subscribe((response) => {
+      result = response;
+    });
+
+    const request = http.expectOne(`${authUrl}/refresh`);
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+    expect(request.request.body).toEqual({});
+
+    request.flush({
+      success: true,
+      data: {
+        accessToken: 'new-access-token',
+        user: {
+          id: 'user-1',
+          name: 'Cliente API',
+          email: 'cliente@example.com',
+          role: 'USER',
+          avatarPreset: 'farmer',
+        },
+      },
+    });
+
+    expect(result).toBeDefined();
+  });
+
+  it('deve realizar logout enviando o cookie HttpOnly', () => {
+    let result: unknown;
+
+    service.logout().subscribe((response) => {
+      result = response;
+    });
+
+    const request = http.expectOne(`${authUrl}/logout`);
+
+    expect(request.request.method).toBe('POST');
+    expect(request.request.withCredentials).toBe(true);
+
+    request.flush({
+      success: true,
+      data: { message: 'Logout realizado com sucesso.' },
+    });
+
+    expect(result).toBeDefined();
+  });
+
   it('deve solicitar recuperação de senha pelo e-mail', () => {
     const email = 'cliente@example.com';
 
