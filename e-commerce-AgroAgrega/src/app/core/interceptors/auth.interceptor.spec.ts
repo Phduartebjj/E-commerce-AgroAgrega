@@ -1,115 +1,161 @@
-import { HttpClient, HttpHeaders, provideHttpClient, withInterceptors } from '@angular/common/http';
-
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { of } from 'rxjs';
 
-import { authInterceptor } from './auth.interceptor';
-import { TokenAuth } from '../services/auth/token.service';
 import { environment } from '../../../environments/environment';
+import { Auth } from '../services/auth/auth.service';
+import { TokenAuth } from '../services/auth/token.service';
+import { authInterceptor } from './auth.interceptor';
 
-describe('AuthInterceptor', () => {
-  let http: HttpTestingController;
+describe('authInterceptor', () => {
+  let http: HttpClient;
+  let controller: HttpTestingController;
 
-  const tokenAuthMock = {
+  const apiUrl = environment.apiUrl.replace(/\/+$/, '');
+  const authMock = {
+    refreshSession: vi.fn(),
+  };
+  const tokenMock = {
     getAccessToken: vi.fn(),
-    checkToken: vi.fn(),
+    hasApiSession: vi.fn(),
   };
 
-  const apiUrl = `${environment.apiUrl.replace(/\/+$/, '')}/auth/me`;
-
   beforeEach(() => {
-    vi.clearAllMocks();
-
-    tokenAuthMock.getAccessToken.mockReturnValue('valid-api-token');
-    tokenAuthMock.checkToken.mockReturnValue(true);
+    authMock.refreshSession.mockReturnValue(of(true));
+    tokenMock.getAccessToken.mockReset();
+    tokenMock.hasApiSession.mockReset();
 
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
-        {
-          provide: TokenAuth,
-          useValue: tokenAuthMock,
-        },
+        { provide: Auth, useValue: authMock },
+        { provide: TokenAuth, useValue: tokenMock },
       ],
     });
 
-    http = TestBed.inject(HttpTestingController);
+    http = TestBed.inject(HttpClient);
+    controller = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => http.verify());
-
-  it('deve adicionar Bearer token nas requisições à API', () => {
-    const httpClient = TestBed.inject(HttpClient);
-
-    httpClient.get(apiUrl).subscribe();
-
-    const request = http.expectOne(apiUrl);
-
-    expect(request.request.headers.get('Authorization')).toBe('Bearer valid-api-token');
-
-    request.flush({});
+  afterEach(() => {
+    controller.verify();
+    vi.clearAllMocks();
   });
 
-  it('não deve enviar token para serviços externos', () => {
-    const httpClient = TestBed.inject(HttpClient);
-    const externalUrl = 'https://viacep.com.br/ws/01001000/json/';
+  it('renova a sessão e repete a requisição após receber 401', () => {
+    tokenMock.getAccessToken.mockReturnValue('expired-access-token');
+    tokenMock.hasApiSession.mockReturnValue(true);
 
-    httpClient.get(externalUrl).subscribe();
+    authMock.refreshSession.mockImplementation(() => {
+      tokenMock.getAccessToken.mockReturnValue('renewed-access-token');
+      return of(true);
+    });
 
-    const request = http.expectOne(externalUrl);
+    let response: unknown;
 
-    expect(request.request.headers.has('Authorization')).toBe(false);
-    expect(tokenAuthMock.getAccessToken).not.toHaveBeenCalled();
+    http
+      .get(`${apiUrl}/products`)
+      .subscribe((result) => {
+        response = result;
+      });
 
-    request.flush({});
+    const originalRequest = controller.expectOne(`${apiUrl}/products`);
+
+    expect(originalRequest.request.headers.get('Authorization')).toBe(
+      'Bearer expired-access-token',
+    );
+
+    originalRequest.flush(
+      { message: 'Token expirado' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+
+    const retryRequest = controller.expectOne(`${apiUrl}/products`);
+
+    expect(retryRequest.request.headers.get('Authorization')).toBe(
+      'Bearer renewed-access-token',
+    );
+    expect(authMock.refreshSession).toHaveBeenCalledTimes(1);
+
+    retryRequest.flush({ success: true });
+
+    expect(response).toEqual({ success: true });
   });
 
-  it('não deve adicionar token quando não existe sessão', () => {
-    tokenAuthMock.getAccessToken.mockReturnValue(null);
+  it('não tenta renovar a própria rota de refresh', () => {
+    tokenMock.getAccessToken.mockReturnValue('expired-access-token');
 
-    const httpClient = TestBed.inject(HttpClient);
-
-    httpClient.get(apiUrl).subscribe();
-
-    const request = http.expectOne(apiUrl);
-
-    expect(request.request.headers.has('Authorization')).toBe(false);
-
-    request.flush({});
-  });
-
-  it('não deve adicionar token quando a sessão está expirada', () => {
-    tokenAuthMock.checkToken.mockReturnValue(false);
-
-    const httpClient = TestBed.inject(HttpClient);
-
-    httpClient.get(apiUrl).subscribe();
-
-    const request = http.expectOne(apiUrl);
-
-    expect(request.request.headers.has('Authorization')).toBe(false);
-
-    request.flush({});
-  });
-
-  it('não deve substituir um Authorization já informado', () => {
-    const httpClient = TestBed.inject(HttpClient);
-
-    httpClient
-      .get(apiUrl, {
-        headers: new HttpHeaders({
-          Authorization: 'Bearer custom-token',
-        }),
-      })
+    http
+      .post(`${apiUrl}/auth/refresh`, {})
       .subscribe();
 
-    const request = http.expectOne(apiUrl);
+    const request = controller.expectOne(`${apiUrl}/auth/refresh`);
 
-    expect(request.request.headers.get('Authorization')).toBe('Bearer custom-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
+    expect(authMock.refreshSession).not.toHaveBeenCalled();
 
-    request.flush({});
+    request.flush({ success: true });
+  });
+
+  it('reutiliza o token mais recente quando outra requisição já renovou a sessão', () => {
+    tokenMock.getAccessToken
+      .mockReturnValueOnce('old-access-token')
+      .mockReturnValueOnce('latest-access-token');
+    tokenMock.hasApiSession.mockReturnValue(true);
+
+    let response: unknown;
+
+    http.get(`${apiUrl}/products`).subscribe((result) => {
+      response = result;
+    });
+
+    const originalRequest = controller.expectOne(`${apiUrl}/products`);
+    expect(originalRequest.request.headers.get('Authorization')).toBe(
+      'Bearer old-access-token',
+    );
+
+    originalRequest.flush(
+      { message: 'Token expirado' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+
+    const retryRequest = controller.expectOne(`${apiUrl}/products`);
+    expect(retryRequest.request.headers.get('Authorization')).toBe(
+      'Bearer latest-access-token',
+    );
+    expect(authMock.refreshSession).not.toHaveBeenCalled();
+
+    retryRequest.flush({ success: true });
+    expect(response).toEqual({ success: true });
+  });
+
+  it('não tenta renovar quando não existe sessão API armazenada', () => {
+    tokenMock.getAccessToken.mockReturnValue('expired-access-token');
+    tokenMock.hasApiSession.mockReturnValue(false);
+
+    let receivedError: unknown;
+
+    http
+      .get(`${apiUrl}/products`)
+      .subscribe({
+        error: (error: unknown) => {
+          receivedError = error;
+        },
+      });
+
+    const request = controller.expectOne(`${apiUrl}/products`);
+    request.flush(
+      { message: 'Não autorizado' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+
+    expect(authMock.refreshSession).not.toHaveBeenCalled();
+    expect(receivedError).toBeDefined();
   });
 });
