@@ -43,6 +43,7 @@ export class PaymentsService {
       url.searchParams.set('orderId', orderId);
       return url.toString();
     };
+    const apiPublicUrl = this.configService.get('API_PUBLIC_URL', { infer: true });
     let response: { id?: string; init_point?: string };
     try {
       response = await new Preference(new MercadoPagoConfig({ accessToken })).create({
@@ -57,6 +58,9 @@ export class PaymentsService {
             failure: backUrl('failure'),
             pending: backUrl('pending'),
           },
+          ...(apiPublicUrl && {
+            notification_url: new URL('/api/v1/payments/webhook', apiPublicUrl).toString(),
+          }),
         },
         requestOptions: { idempotencyKey },
       });

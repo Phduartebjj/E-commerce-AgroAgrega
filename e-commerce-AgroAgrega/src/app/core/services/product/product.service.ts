@@ -93,7 +93,7 @@ export interface CreateProductReviewResponse {
   product: { rating: number; reviewCount: number };
 }
 
-interface ProductApiRecord {
+export interface ProductApiRecord {
   id: string;
   title: string;
   description: string;
@@ -119,7 +119,7 @@ interface ProductApiList {
   limit: number;
 }
 
-function mapApiProduct(product: ProductApiRecord): ProductModel {
+export function mapApiProduct(product: ProductApiRecord): ProductModel {
   return {
     id: product.id,
     title: product.title,
