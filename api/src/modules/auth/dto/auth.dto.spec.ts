@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { forgotPasswordSchema, resetPasswordSchema } from './auth.dto.js';
+import {
+  forgotPasswordSchema,
+  registerSchema,
+  resetPasswordSchema,
+} from './auth.dto.js';
+
+const strongPassword = 'AgroSenha123!';
+
+const weakPasswords = [
+  { description: 'sem letra maiúscula', password: 'agrosenha123!' },
+  { description: 'sem letra minúscula', password: 'AGROSENHA123!' },
+  { description: 'sem número', password: 'AgroSenha!!' },
+  { description: 'sem caractere especial', password: 'AgroSenha123' },
+  { description: 'com espaço, mas sem símbolo', password: 'AgroSenha 123' },
+  { description: 'com menos de 8 caracteres', password: 'Ag1!' },
+  { description: 'com mais de 72 caracteres', password: `${'A'.repeat(70)}a1!` },
+];
 
 describe('Forgot password DTO', () => {
   it('normaliza o e-mail', () => {
@@ -19,39 +35,51 @@ describe('Forgot password DTO', () => {
   });
 });
 
-describe('Reset password DTO', () => {
-  it('aceita token válido e senha dentro dos limites', () => {
-    const result = resetPasswordSchema.safeParse({
-      token: 'a'.repeat(64),
-      password: 'senha123',
-    });
+describe('Password policy', () => {
+  it('aceita senha forte no cadastro e na redefinição', () => {
+    expect(
+      registerSchema.safeParse({
+        name: 'Teste',
+        email: 'teste@agro.com',
+        password: strongPassword,
+      }).success,
+    ).toBe(true);
 
-    expect(result.success).toBe(true);
+    expect(
+      resetPasswordSchema.safeParse({
+        token: 'a'.repeat(64),
+        password: strongPassword,
+      }).success,
+    ).toBe(true);
   });
 
+  it.each(weakPasswords)(
+    'rejeita senha $description no cadastro e na redefinição',
+    ({ password }) => {
+      expect(
+        registerSchema.safeParse({
+          name: 'Teste',
+          email: 'teste@agro.com',
+          password,
+        }).success,
+      ).toBe(false);
+
+      expect(
+        resetPasswordSchema.safeParse({
+          token: 'a'.repeat(64),
+          password,
+        }).success,
+      ).toBe(false);
+    },
+  );
+});
+
+describe('Reset password DTO', () => {
   it('rejeita token fora do formato SHA-256 hexadecimal', () => {
     expect(
       resetPasswordSchema.safeParse({
         token: 'token-invalido',
-        password: 'senha123',
-      }).success,
-    ).toBe(false);
-  });
-
-  it('rejeita senha com menos de 8 caracteres', () => {
-    expect(
-      resetPasswordSchema.safeParse({
-        token: 'a'.repeat(64),
-        password: '1234567',
-      }).success,
-    ).toBe(false);
-  });
-
-  it('rejeita senha com mais de 72 caracteres', () => {
-    expect(
-      resetPasswordSchema.safeParse({
-        token: 'a'.repeat(64),
-        password: 'a'.repeat(73),
+        password: strongPassword,
       }).success,
     ).toBe(false);
   });

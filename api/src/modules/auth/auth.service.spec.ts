@@ -29,7 +29,9 @@ const makeService = () => {
     findOne: vi.fn(),
     create: vi.fn(),
     findById: vi.fn(),
-    updateOne: vi.fn(),
+    updateOne: vi.fn().mockReturnValue({
+      exec: vi.fn().mockResolvedValue({ matchedCount: 1 }),
+    }),
   };
 
   const jwtService = {
@@ -194,6 +196,16 @@ describe('AuthService', () => {
       });
 
       expect(result.accessToken).toBe('fake-token');
+      expect(result.refreshToken).toEqual(expect.any(String));
+
+      const [filter, update] = userModel.updateOne.mock.calls[0];
+
+      expect(filter).toEqual({ _id: fakeUser.id });
+      expect(update.$set.refreshTokenHash).toBe(
+        createHash('sha256').update(result.refreshToken).digest('hex'),
+      );
+      expect(update.$set.refreshTokenExpiresAt).toBeInstanceOf(Date);
+      expect(update.$set).not.toHaveProperty('refreshToken');
     });
 
     it('recusa senha errada com 401', async () => {
@@ -224,6 +236,136 @@ describe('AuthService', () => {
           password: 'senha1234',
         }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('refresh', () => {
+    it('renova a sessão e invalida o hash anterior por rotação', async () => {
+      const { service, userModel, jwtService } = makeService();
+      const oldToken = 'a'.repeat(64);
+      const oldHash = createHash('sha256').update(oldToken).digest('hex');
+      const user = { _id: 'user-id-1', ...fakeUser };
+
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValue(user),
+      };
+      userModel.findOne.mockReturnValue(query);
+
+      const result = await service.refresh(oldToken);
+
+      expect(userModel.findOne).toHaveBeenCalledWith({
+        refreshTokenHash: oldHash,
+        refreshTokenExpiresAt: { $gt: expect.any(Date) },
+      });
+      expect(query.select).toHaveBeenCalledWith(
+        '+refreshTokenHash +refreshTokenExpiresAt',
+      );
+      expect(jwtService.signAsync).toHaveBeenCalledWith({
+        sub: fakeUser.id,
+        email: fakeUser.email,
+        role: fakeUser.role,
+      });
+
+      expect(result.accessToken).toBe('fake-token');
+      expect(result.refreshToken).toMatch(/^[a-f0-9]{64}$/);
+      expect(result.refreshToken).not.toBe(oldToken);
+
+      const [filter, update] = userModel.updateOne.mock.calls[0];
+
+      expect(filter).toEqual({
+        _id: user._id,
+        refreshTokenHash: oldHash,
+        refreshTokenExpiresAt: { $gt: expect.any(Date) },
+      });
+      expect(update.$set.refreshTokenHash).toBe(
+        createHash('sha256').update(result.refreshToken).digest('hex'),
+      );
+      expect(update.$set.refreshTokenHash).not.toBe(oldHash);
+      expect(update.$set.refreshTokenExpiresAt).toBeInstanceOf(Date);
+    });
+
+    it('rejeita refresh token inexistente ou expirado', async () => {
+      const { service, userModel } = makeService();
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValue(null),
+      };
+      userModel.findOne.mockReturnValue(query);
+
+      await expect(service.refresh('a'.repeat(64))).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('rejeita a segunda renovação concorrente do mesmo token', async () => {
+      const { service, userModel } = makeService();
+      const oldToken = 'b'.repeat(64);
+      const oldHash = createHash('sha256').update(oldToken).digest('hex');
+      const user = { _id: 'user-id-1', ...fakeUser };
+
+      userModel.findOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValue(user),
+      });
+      userModel.updateOne.mockReturnValue({
+        exec: vi.fn().mockResolvedValue({ matchedCount: 0 }),
+      });
+
+      await expect(service.refresh(oldToken)).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        expect.objectContaining({ refreshTokenHash: oldHash }),
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            refreshTokenHash: expect.any(String),
+          }),
+        }),
+      );
+    });
+
+    it('rejeita token malformado antes de consultar o banco', async () => {
+      const { service, userModel } = makeService();
+
+      await expect(service.refresh('token-invalido')).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      expect(userModel.findOne).not.toHaveBeenCalled();
+      expect(userModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('logout', () => {
+    it('remove o hash e a expiração do refresh token', async () => {
+      const { service, userModel } = makeService();
+      const token = 'c'.repeat(64);
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+
+      const result = await service.logout(token);
+
+      expect(userModel.updateOne).toHaveBeenCalledWith(
+        { refreshTokenHash: tokenHash },
+        {
+          $unset: {
+            refreshTokenHash: 1,
+            refreshTokenExpiresAt: 1,
+          },
+        },
+      );
+      expect(result.message).toBe('Logout realizado com sucesso.');
+    });
+
+    it('não consulta o banco quando o refresh token não é válido', async () => {
+      const { service, userModel } = makeService();
+
+      await service.logout(undefined);
+
+      expect(userModel.updateOne).not.toHaveBeenCalled();
     });
   });
 
@@ -632,6 +774,8 @@ describe('AuthService', () => {
 
       expect(update.$unset).toEqual({
         passwordReset: 1,
+        refreshTokenHash: 1,
+        refreshTokenExpiresAt: 1,
       });
 
       expect(result.message).toBe('Senha redefinida com sucesso.');

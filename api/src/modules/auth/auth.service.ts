@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import {
   Injectable,
+  InternalServerErrorException,
   UnauthorizedException,
   BadRequestException,
   ConflictException,
@@ -16,6 +17,8 @@ import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
 import { ConfigService } from '@nestjs/config';
 import { OAuth2Client } from 'google-auth-library';
 import { createHash, randomBytes } from 'node:crypto';
+
+const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class AuthService {
@@ -189,7 +192,11 @@ export class AuthService {
         },
         {
           $set: { passwordHash },
-          $unset: { passwordReset: 1 },
+          $unset: {
+            passwordReset: 1,
+            refreshTokenHash: 1,
+            refreshTokenExpiresAt: 1,
+          },
         },
       )
       .exec();
@@ -269,6 +276,96 @@ export class AuthService {
 
     return user;
   }
+  async refresh(refreshToken: string | undefined) {
+    if (!refreshToken || !/^[a-f0-9]{64}$/.test(refreshToken)) {
+      throw new UnauthorizedException('Sessão inválida ou expirada.');
+    }
+
+    const now = new Date();
+    const currentHash = createHash('sha256')
+      .update(refreshToken)
+      .digest('hex');
+
+    const user = await this.userModel
+      .findOne({
+        refreshTokenHash: currentHash,
+        refreshTokenExpiresAt: { $gt: now },
+      })
+      .select('+refreshTokenHash +refreshTokenExpiresAt')
+      .exec();
+
+    if (!user) {
+      throw new UnauthorizedException('Sessão inválida ou expirada.');
+    }
+
+    const payload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+    };
+    const accessToken = await this.jwtService.signAsync(payload);
+
+    const nextRefreshToken = randomBytes(32).toString('hex');
+    const nextRefreshTokenHash = createHash('sha256')
+      .update(nextRefreshToken)
+      .digest('hex');
+    const nextExpiresAt = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS);
+
+    const result = await this.userModel
+      .updateOne(
+        {
+          _id: user._id,
+          refreshTokenHash: currentHash,
+          refreshTokenExpiresAt: { $gt: now },
+        },
+        {
+          $set: {
+            refreshTokenHash: nextRefreshTokenHash,
+            refreshTokenExpiresAt: nextExpiresAt,
+          },
+        },
+      )
+      .exec();
+
+    if (result.matchedCount !== 1) {
+      throw new UnauthorizedException('Sessão inválida ou já renovada.');
+    }
+
+    return {
+      accessToken,
+      refreshToken: nextRefreshToken,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        avatarPreset: user.avatarPreset,
+      },
+    };
+  }
+
+  async logout(refreshToken: string | undefined) {
+    if (refreshToken && /^[a-f0-9]{64}$/.test(refreshToken)) {
+      const tokenHash = createHash('sha256')
+        .update(refreshToken)
+        .digest('hex');
+
+      await this.userModel
+        .updateOne(
+          { refreshTokenHash: tokenHash },
+          {
+            $unset: {
+              refreshTokenHash: 1,
+              refreshTokenExpiresAt: 1,
+            },
+          },
+        )
+        .exec();
+    }
+
+    return { message: 'Logout realizado com sucesso.' };
+  }
+
   private async buildAuthResponse(user: HydratedDocument<User>) {
     const payload: JwtPayload = {
       sub: user.id,
@@ -277,8 +374,35 @@ export class AuthService {
     };
     const accessToken = await this.jwtService.signAsync(payload);
 
+    const refreshToken = randomBytes(32).toString('hex');
+    const refreshTokenHash = createHash('sha256')
+      .update(refreshToken)
+      .digest('hex');
+    const refreshTokenExpiresAt = new Date(
+      Date.now() + REFRESH_TOKEN_TTL_MS,
+    );
+
+    const result = await this.userModel
+      .updateOne(
+        { _id: user._id ?? user.id },
+        {
+          $set: {
+            refreshTokenHash,
+            refreshTokenExpiresAt,
+          },
+        },
+      )
+      .exec();
+
+    if (result.matchedCount !== 1) {
+      throw new InternalServerErrorException(
+        'Não foi possível criar a sessão.',
+      );
+    }
+
     return {
       accessToken,
+      refreshToken,
       user: {
         id: user.id,
         name: user.name,
