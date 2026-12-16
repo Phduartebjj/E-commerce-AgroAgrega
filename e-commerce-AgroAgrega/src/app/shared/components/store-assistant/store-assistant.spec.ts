@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ProductService } from '@core/services/product/product.service';
@@ -11,6 +12,16 @@ import { StoreAssistant } from './store-assistant';
 import { StoreAssistantState } from './store-assistant-state';
 import { calculatePixPrice } from '../../utils/product-card-display';
 import { Auth } from '../../../core/services/auth/auth.service';
+import { of, throwError } from 'rxjs';
+import { CartApi } from '../../../core/services/cart/cart-api.service';
+import { CouponService } from '../../../core/services/coupon/coupon.service';
+import { TokenAuth } from '../../../core/services/auth/token.service';
+import {
+  couponDateKey,
+  dailyCoupons,
+  findAvailableCoupon,
+} from '../../../core/data/coupons';
+
 import { OrderService } from '../../../core/services/order/order.service';
 import { OrderStatus, OrderPaymentMethod } from '../../../models/order';
 
@@ -22,9 +33,52 @@ describe('StoreAssistant', () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    sessionStorage.clear();
     await TestBed.configureTestingModule({
       imports: [StoreAssistant],
-      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        {
+          provide: Auth,
+          useValue: {
+            currentUserId: signal<string | null>(null),
+            isLoggedIn: () => false,
+            ensureSession: () => of(true),
+            getId: () => '',
+            getName: () => '',
+            getEmail: () => '',
+          },
+        },
+        { provide: TokenAuth, useValue: { getAccessToken: () => 'test-access-token' } },
+        {
+          provide: CartApi,
+          useValue: {
+            load: () => of([]),
+            save: (items: unknown[]) => of(items),
+          },
+        },
+        {
+          provide: CouponService,
+          useValue: {
+            coupons: () => dailyCoupons(new Date()),
+            day: () => couponDateKey(new Date()),
+            refresh: vi.fn(),
+            find: (code: string) => findAvailableCoupon(code),
+            validate: (code: string) => {
+              const coupon = findAvailableCoupon(code);
+              if (!coupon) return throwError(() => new Error('Cupom indisponível.'));
+
+              return of({
+                code: coupon.campaignCode ?? coupon.code,
+                discountPercent: coupon.discountPercentage,
+                discountCents: 0,
+              });
+            },
+          },
+        },
+      ],
     }).compileComponents();
     fixture = TestBed.createComponent(StoreAssistant);
     component = fixture.componentInstance;
