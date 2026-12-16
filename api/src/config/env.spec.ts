@@ -77,4 +77,29 @@ describe('envSchema', () => {
 
     expect(result.success).toBe(false);
   });
+
+  it('aceita ambiente sem MP_WEBHOOK_SECRET', () => {
+    const result = envSchema.safeParse(validEnv);
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.data.MP_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it('aceita MP_WEBHOOK_SECRET quando informado', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      MP_WEBHOOK_SECRET: 'webhook-secret-de-teste',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejeita MP_WEBHOOK_SECRET vazio quando informado', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      MP_WEBHOOK_SECRET: '',
+    });
+
+    expect(result.success).toBe(false);
+  });
 });

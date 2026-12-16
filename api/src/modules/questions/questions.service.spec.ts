@@ -9,6 +9,8 @@ const userId = '665f1a2b3c4d5e6f7a8b9c0e';
 const createdQuestion = {
   _id: { toString: () => '665f1a2b3c4d5e6f7a8b9c0f' },
   authorName: 'João Souza',
+  email: 'usuario@example.test',
+  cpf: '00000000000',
   text: 'Esse sensor funciona com energia solar?',
   createdAt: new Date('2026-12-01T10:00:00.000Z'),
 };
