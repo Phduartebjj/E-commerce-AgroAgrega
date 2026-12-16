@@ -8,8 +8,8 @@ import { OrderModel, OrderPaymentMethod, OrderStatus } from '../../../models/ord
 import type { AddressModel } from '../../../models/address.model';
 import type { ShippingOptionId } from '../../../models/shipping';
 
-type ApiPaymentMethod = 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'BOLETO';
-type SupportedOrderPaymentMethod = Exclude<OrderPaymentMethod, OrderPaymentMethod.MercadoPago>;
+type ApiPaymentMethod = 'PIX' | 'CREDIT_CARD' | 'DEBIT_CARD' | 'BOLETO' | 'MERCADO_PAGO';
+type SupportedOrderPaymentMethod = OrderPaymentMethod;
 
 type ApiOrderStatus = 'PENDING' | 'CONFIRMED' | 'CANCELLED' | 'SHIPPED' | 'DELIVERED';
 
@@ -62,6 +62,7 @@ const PAYMENT_METHOD_TO_API: Record<SupportedOrderPaymentMethod, ApiPaymentMetho
   [OrderPaymentMethod.CreditCard]: 'CREDIT_CARD',
   [OrderPaymentMethod.DebitCard]: 'DEBIT_CARD',
   [OrderPaymentMethod.Boleto]: 'BOLETO',
+  [OrderPaymentMethod.MercadoPago]: 'MERCADO_PAGO',
 };
 
 const PAYMENT_METHOD_FROM_API: Record<ApiPaymentMethod, SupportedOrderPaymentMethod> = {
@@ -69,6 +70,7 @@ const PAYMENT_METHOD_FROM_API: Record<ApiPaymentMethod, SupportedOrderPaymentMet
   CREDIT_CARD: OrderPaymentMethod.CreditCard,
   DEBIT_CARD: OrderPaymentMethod.DebitCard,
   BOLETO: OrderPaymentMethod.Boleto,
+  MERCADO_PAGO: OrderPaymentMethod.MercadoPago,
 };
 
 const ORDER_STATUS_FROM_API: Record<ApiOrderStatus, OrderStatus> = {

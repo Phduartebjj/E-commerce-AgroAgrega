@@ -1,7 +1,7 @@
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectorRef, Component, DestroyRef, ElementRef, inject, PLATFORM_ID, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, computed, DestroyRef, effect, ElementRef, inject, PLATFORM_ID, signal, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { finalize, map, of, switchMap, tap } from 'rxjs';
+import { finalize, map, of, Subscription, switchMap, tap } from 'rxjs';
 import { Router, RouterLink } from '@angular/router';
 
 import { Cart } from '../../core/services/cart/cart.service';
@@ -16,11 +16,12 @@ import {
   ValidationErrors,
 } from '@angular/forms';
 
-import { OrderService } from '@core/services/order/order.service';
+import { OrdersApiService } from '@core/services/order/orders-api.service';
+import { ShippingService } from '@core/services/shipping/shipping.service';
 import { PaymentApiService } from '@core/services/payment-api.service';
-import type { ApiPaymentMethod } from '@core/services/payment-api.service';
 import { CepService } from '@core/services/cep/cep';
-import { OrderPaymentMethod, OrderStatus } from '@models/order';
+import { OrderPaymentMethod } from '@models/order';
+import type { ShippingOption, ShippingOptionId } from '@models/shipping';
 import { AddressModel } from '@models/address.model';
 import { Auth } from '@core/services/auth/auth.service';
 import { errorMessages } from '@shared/constants/form-error-messages';
@@ -35,7 +36,8 @@ import { AddressService } from '@core/services/address/address.service';
 export class CheckoutComponent {
   private cart = inject(Cart);
   private readonly cepService = inject(CepService);
-  private orderService = inject(OrderService);
+  private readonly ordersApiService = inject(OrdersApiService);
+  private readonly shippingService = inject(ShippingService);
   private readonly paymentApiService = inject(PaymentApiService);
   private auth = inject(Auth);
   private readonly addressService = inject(AddressService);
@@ -54,6 +56,17 @@ export class CheckoutComponent {
   readonly subTotal = this.cart.selectedSubtotal;
   readonly discountValue = this.cart.selectedCouponDiscount;
   readonly deliveryEstimate = getDeliveryEstimate();
+
+  readonly shippingOptions = signal<ShippingOption[]>([]);
+  readonly selectedShippingOptionId = signal<ShippingOptionId | null>(null);
+  readonly selectedShippingOption = computed(
+    () => this.shippingOptions().find(
+      option => option.id === this.selectedShippingOptionId(),
+    ) ?? null,
+  );
+  readonly shippingLoading = signal(false);
+  readonly shippingError = signal('');
+  private shippingQuoteSubscription?: Subscription;
   readonly boletoDueDate = formatLongDate(addBusinessDays(new Date(), 3));
 
   pixCopyPasteCode = '';
@@ -99,6 +112,15 @@ export class CheckoutComponent {
 
   constructor() {
     this.loadSavedAddresses();
+
+    this.checkoutForm.controls.cep.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshShippingQuote());
+
+    effect(() => {
+      this.checkoutItems();
+      this.refreshShippingQuote();
+    });
   }
 
   selectSavedAddress(addressId: string): void {
@@ -277,6 +299,73 @@ export class CheckoutComponent {
     });
   }
 
+  selectShippingOption(id: ShippingOptionId): void {
+    if (this.shippingOptions().some(option => option.id === id)) {
+      this.selectedShippingOptionId.set(id);
+    }
+  }
+
+  getShippingEstimate(option: ShippingOption): string {
+    const { min, max } = option.deliveryDays;
+    return min === max
+      ? `Entrega em ${max} dias úteis`
+      : `Entrega entre ${min} e ${max} dias úteis`;
+  }
+
+  get shippingCost(): number {
+    return this.selectedShippingOption()?.price ?? 0;
+  }
+
+  private refreshShippingQuote(): void {
+    const items = this.checkoutItems();
+    const cep = this.checkoutForm.controls.cep.value.replace(/\D/g, '');
+
+    this.shippingQuoteSubscription?.unsubscribe();
+    this.shippingOptions.set([]);
+    this.selectedShippingOptionId.set(null);
+    this.shippingError.set('');
+
+    if (!items.length || !/^\d{8}$/.test(cep)) {
+      this.shippingLoading.set(false);
+      return;
+    }
+
+    if (items.some(item => !/^[0-9a-fA-F]{24}$/.test(item.product.id))) {
+      this.shippingLoading.set(false);
+      this.shippingError.set(
+        'Seu carrinho contém produto demonstrativo ou desatualizado. Remova esse item e adicione um produto disponível no catálogo da API.',
+      );
+      return;
+    }
+
+    this.shippingLoading.set(true);
+    this.shippingQuoteSubscription = this.shippingService.quoteCart(items, cep)
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          this.shippingLoading.set(false);
+          this.changeDetector.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: options => {
+          this.shippingOptions.set(options);
+          const selected =
+            options.find(option => option.id === 'economic') ?? options[0];
+          this.selectedShippingOptionId.set(selected?.id ?? null);
+          this.changeDetector.markForCheck();
+        },
+        error: (error: unknown) => {
+          this.shippingError.set(
+            error instanceof Error
+              ? error.message
+              : 'Não foi possível calcular o frete.',
+          );
+          this.changeDetector.markForCheck();
+        },
+      });
+  }
+
   get paymentDiscountValue(): number {
     return this.checkoutForm.controls.paymentMethod.value ===
       OrderPaymentMethod.Pix
@@ -289,7 +378,7 @@ export class CheckoutComponent {
   }
 
   get totalValue(): number {
-    return this.cart.selectedTotal() - this.paymentDiscountValue;
+    return this.cart.selectedTotal() - this.paymentDiscountValue + this.shippingCost;
   }
 
   selectPaymentMethod(paymentMethod: OrderPaymentMethod): void {
@@ -485,22 +574,40 @@ export class CheckoutComponent {
 
   finishOrder(): void {
     if (this.submitting) return;
+
     this.checkoutError = '';
-    if (!this.checkoutItems().length) {
-      this.checkoutError = 'Selecione pelo menos um produto no carrinho antes de finalizar.';
+    const selectedItems = this.checkoutItems();
+
+    if (!selectedItems.length) {
+      this.checkoutError =
+        'Selecione pelo menos um produto no carrinho antes de finalizar.';
       return;
     }
+
     this.cart.refreshCouponValidity();
+
     if (this.checkoutForm.invalid) {
       this.checkoutForm.markAllAsTouched();
       return;
     }
 
-    const paymentMethod =
-      this.checkoutForm.controls.paymentMethod.value;
-
+    const paymentMethod = this.checkoutForm.controls.paymentMethod.value;
     if (!paymentMethod) {
       this.checkoutForm.controls.paymentMethod.markAsTouched();
+      return;
+    }
+
+    const shippingOption = this.selectedShippingOption();
+    if (!shippingOption) {
+      this.checkoutError = this.shippingLoading()
+        ? 'Aguarde a conclusão da cotação do frete.'
+        : this.shippingError() ||
+          'Informe um CEP válido e aguarde a cotação do frete.';
+      return;
+    }
+
+    if (!this.auth.isLoggedIn() || !this.auth.getId()) {
+      this.checkoutError = 'Entre na sua conta para criar um pedido.';
       return;
     }
 
@@ -510,112 +617,112 @@ export class CheckoutComponent {
       cep: this.checkoutForm.controls.cep.value,
       address: this.checkoutForm.controls.address.value,
       number: this.checkoutForm.controls.number.value,
-      neighborhood:
-        this.checkoutForm.controls.neighborhood.value,
+      neighborhood: this.checkoutForm.controls.neighborhood.value,
       city: this.checkoutForm.controls.city.value,
       state: this.checkoutForm.controls.state.value,
-      complement:
-        this.checkoutForm.controls.complement.value,
+      complement: this.checkoutForm.controls.complement.value,
     };
 
-    const customerName =
-      this.checkoutForm.get('fullName')?.value?.trim() ||
-      this.auth.getName() ||
-      'Cliente';
+    const couponCode = this.cart.coupon()?.code;
 
-    if (!this.demoPayments) {
-      const selectedItems = this.checkoutItems();
-      const couponCode = this.cart.coupon()?.code;
-      const paymentMethodApi: ApiPaymentMethod = 'MERCADO_PAGO';
+    if (paymentMethod === OrderPaymentMethod.MercadoPago) {
+      if (!this.paymentApiService.enabled) {
+        this.checkoutError = 'Pagamento Mercado Pago não configurado.';
+        return;
+      }
+
       const orderRequest = this.pendingPaymentOrderId
-        ? of(this.pendingPaymentOrderId)
-        : this.paymentApiService
-            .createOrder({
-              items: selectedItems.map((item) => ({
-                productId: item.product.id,
-                quantity: item.quantity,
-              })),
-              shippingAddress: {
-                fullName: address.fullName,
-                cep: address.cep,
-                address: address.address,
-                number: address.number,
-                neighborhood: address.neighborhood,
-                city: address.city,
-                state: address.state,
-                ...(address.complement
-                  ? { complement: address.complement }
-                  : {}),
-              },
-              ...(couponCode ? { couponCode } : {}),
-              paymentMethod: paymentMethodApi,
-            })
-            .pipe(
-              map((order) => order._id),
-              tap((orderId) => {
-                this.pendingPaymentOrderId = orderId;
-              }),
-            );
+        ? of({ id: this.pendingPaymentOrderId })
+        : this.ordersApiService.createOrder({
+            items: selectedItems.map(item => ({
+              productId: item.product.id,
+              quantity: item.quantity,
+            })),
+            shippingAddress: address,
+            shippingOption: shippingOption.id,
+            ...(couponCode ? { couponCode } : {}),
+            paymentMethod,
+          }).pipe(
+            tap(order => {
+              this.pendingPaymentOrderId = order.id;
+            }),
+          );
 
       this.submitting = true;
-      orderRequest
-        .pipe(
-          switchMap((orderId) =>
-            this.paymentApiService.createPreference(orderId),
-          ),
-        )
-        .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
+      orderRequest.pipe(
+        switchMap(order => this.paymentApiService.createPreference(order.id)),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
           this.submitting = false;
           this.changeDetector.markForCheck();
-        }))
-        .subscribe({
-          next: (payment) => {
-            window.location.href = payment.init_point;
-            this.pendingPaymentOrderId = null;
-            this.cart.removeCoupon();
-            this.cart.removeSelectedItems();
-          },
-
-          error: (error) => {
-            this.checkoutError = 'Não foi possível iniciar o pagamento. Seu carrinho foi preservado. Tente novamente.';
-          },
-        });
-
+        }),
+      ).subscribe({
+        next: payment => {
+          this.pendingPaymentOrderId = null;
+          this.cart.removeCoupon();
+          this.cart.removeSelectedItems();
+          window.location.href = payment.init_point;
+        },
+        error: (error: unknown) => {
+          this.checkoutError = getCheckoutApiErrorMessage(error);
+          this.changeDetector.markForCheck();
+        },
+      });
       return;
     }
 
-    if (
-      this.demoPayments ||
-      paymentMethod === OrderPaymentMethod.Pix ||
-      paymentMethod === OrderPaymentMethod.Boleto
-    ) {
-      this.orderService.createOrder(
-        this.cart.selectedCartItems(),
-        customerName,
-        this.cart.selectedSubtotal(),
-        this.discountTotalValue,
-        0,
-        paymentMethod,
-        address,
-        OrderStatus.Confirmed,
-      );
-    } else {
-      this.orderService.createOrder(
-        this.cart.selectedCartItems(),
-        customerName,
-        this.cart.selectedSubtotal(),
-        this.discountTotalValue,
-        0,
-        paymentMethod,
-        address,
-      );
-    }
-
-    this.cart.removeCoupon();
-    this.cart.removeSelectedItems();
-
-    this.router.navigate(['/orders']);
+    this.submitting = true;
+    this.ordersApiService.createOrder({
+      items: selectedItems.map(item => ({
+        productId: item.product.id,
+        quantity: item.quantity,
+      })),
+      shippingAddress: address,
+      shippingOption: shippingOption.id,
+      ...(couponCode ? { couponCode } : {}),
+      paymentMethod,
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        this.submitting = false;
+        this.changeDetector.markForCheck();
+      }),
+    ).subscribe({
+      next: () => {
+        this.cart.removeCoupon();
+        this.cart.removeSelectedItems();
+        void this.router.navigate(['/orders']);
+      },
+      error: (error: unknown) => {
+        this.checkoutError = getCheckoutApiErrorMessage(error);
+        this.changeDetector.markForCheck();
+      },
+    });
   }
+}
+
+function getCheckoutApiErrorMessage(error: unknown): string {
+  if (typeof error === 'object' && error !== null && 'error' in error) {
+    const body = error.error;
+    if (typeof body === 'object' && body !== null) {
+      if (
+        'error' in body &&
+        typeof body.error === 'object' &&
+        body.error !== null &&
+        'message' in body.error &&
+        typeof body.error.message === 'string'
+      ) {
+        return body.error.message;
+      }
+      if ('message' in body && typeof body.message === 'string') {
+        return body.message;
+      }
+    }
+  }
+
+  return error instanceof Error
+    ? error.message
+    : 'Não foi possível criar o pedido. Tente novamente.';
 }
 
 function nameNoSpecialChars(

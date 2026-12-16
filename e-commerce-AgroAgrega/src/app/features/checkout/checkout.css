@@ -511,6 +511,25 @@ main {
   background: #f2faf4;
 }
 
+.delivery-option.selected {
+  background: #f2faf4;
+}
+
+.delivery-option + .delivery-option {
+  border-top: 1px solid #edf0ed;
+}
+
+.shipping-feedback {
+  margin: 0;
+  padding: 12px 20px;
+  color: #65736a;
+  font-size: 13px;
+}
+
+.shipping-feedback--error {
+  color: #c62828;
+}
+
 .payment-option + .payment-option {
   border-top: 1px solid #edf0ed;
 }
