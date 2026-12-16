@@ -1,8 +1,10 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Cart } from '@core/services/cart/cart.service';
 import { Auth } from '@core/services/auth/auth.service';
-import { ProductService } from '@core/services/product/product.service';
+import { testProduct } from '@mocks/product-fixtures';
 import { OrderService } from '@core/services/order/order.service';
 import { PaymentApiService } from '@core/services/payment-api.service';
 import { vi } from 'vitest';
@@ -18,13 +20,25 @@ import {
 describe('Checkout', () => {
   let component: CheckoutComponent;
   let fixture: ComponentFixture<CheckoutComponent>;
-
+  const paymentApi = {
+    enabled: false,
+    createOrder: vi.fn(),
+    createPreference: vi.fn(),
+  };
   beforeEach(async () => {
     localStorage.clear();
     document.cookie = 'auth_token=; max-age=0; path=/';
+    paymentApi.enabled = false;
+    paymentApi.createOrder.mockReset();
+    paymentApi.createPreference.mockReset();
     await TestBed.configureTestingModule({
       imports: [CheckoutComponent],
-      providers: [provideRouter([])],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: PaymentApiService, useValue: paymentApi },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CheckoutComponent);
@@ -79,8 +93,8 @@ describe('Checkout', () => {
       id: 'checkout-user', name: 'Pessoa Teste', email: 'checkout@example.test', role: 'USER', avatarPreset: 'farmer',
     });
     fixture.detectChanges();
-    cart.addCartItem(TestBed.inject(ProductService).getProducts()()[0]);
-    const request = vi.spyOn(TestBed.inject(PaymentApiService), 'criarPedidoTeste');
+    cart.addCartItem(testProduct());
+    const request = vi.spyOn(TestBed.inject(PaymentApiService), 'createPreference');
     component.selectPaymentMethod(component.PaymentMethod.CreditCard);
     component.checkoutForm.patchValue({
       fullName: 'Pessoa Teste', cep: '01310100', cellPhone: '11988887777',
@@ -96,4 +110,5 @@ describe('Checkout', () => {
     expect(orders.getOrders()()).toHaveLength(1);
     expect(component.checkoutError).toContain('pelo menos um produto');
   });
+
 });

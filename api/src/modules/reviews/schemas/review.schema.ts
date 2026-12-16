@@ -32,6 +32,9 @@ export class Review {
     maxlength: 1000,
   })
   text: string;
+
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export const ReviewSchema = SchemaFactory.createForClass(Review);

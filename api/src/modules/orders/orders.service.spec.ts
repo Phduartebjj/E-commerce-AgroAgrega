@@ -11,6 +11,8 @@ import { vi } from 'vitest';
 import type { CepLookupService } from '../../common/services/cep-lookup.service.js';
 import type { User } from '../users/schemas/user.schema.js';
 import type { Product } from '../products/schemas/product.schema.js';
+import { CouponsService } from '../coupons/coupons.service.js';
+import type { Cart } from '../carts/schemas/cart.schema.js';
 import type { Coupon } from '../coupons/schemas/coupon.schema.js';
 import type { Order } from './schemas/order.schema.js';
 import type { CreateOrderDto } from './dto/create-order.dto.js';
@@ -234,6 +236,10 @@ function makeHarness(
   };
 
   const userModel = {
+    exists: vi.fn().mockReturnValue({
+      session: vi.fn().mockReturnThis(),
+      exec: vi.fn().mockResolvedValue(options.agroPlusActive === false ? null : { _id: userId }),
+    }),
     findById: vi.fn().mockReturnValue(userQuery),
   };
 
@@ -246,7 +252,7 @@ function makeHarness(
       id: 'economic',
       carrier: 'AgroAgrega',
       service: 'Entrega econômica',
-      priceCents: 2187,
+      priceCents: options.shippingCents ?? 2000,
       deliveryDays: { min: 2, max: 4 },
     },
     {
@@ -268,7 +274,11 @@ function makeHarness(
   const service = new OrdersService(
     orderModel as unknown as Model<Order>,
     productModel as unknown as Model<Product>,
-    couponModel as unknown as Model<Coupon>,
+    new CouponsService(
+      couponModel as unknown as Model<Coupon>,
+      userModel as unknown as Model<User>,
+      {} as Model<Cart>,
+    ),
     userModel as unknown as Model<User>,
     cepLookupService as unknown as CepLookupService,
     shippingCalculator as unknown as ShippingCalculatorService,
@@ -399,6 +409,7 @@ describe('OrdersService', () => {
     expect(payload.subtotalCents).toBe(79980);
     expect(payload.discountCents).toBe(7998);
     expect(payload.shippingCents).toBe(2000);
+    expect(payload.shippingOption).toBe('economic');
     expect(payload.totalCents).toBe(73982);
     expect(payload.items[0]).toEqual(
       expect.objectContaining({
@@ -438,6 +449,22 @@ describe('OrdersService', () => {
     expect(connection.startSession).toHaveBeenCalledTimes(1);
   });
 
+  it('usa o frete expresso selecionado e recalcula o total no servidor', async () => {
+    const { service, orderCreate, shippingCalculator } = makeHarness();
+
+    await service.createOrder(userId.toString(), {
+      ...validDto,
+      shippingOption: 'express',
+    });
+
+    const payload = orderCreate.mock.calls[0][0][0] as any;
+
+    expect(shippingCalculator.calculateShippingOptions).toHaveBeenCalledTimes(1);
+    expect(payload.shippingCents).toBe(4190);
+    expect(payload.shippingOption).toBe('express');
+    expect(payload.totalCents).toBe(76172);
+  });
+
   it('não aplica desconto Pix em pagamento por boleto', async () => {
     const { service, orderCreate } = makeHarness();
     await service.createOrder(userId.toString(), {
@@ -447,6 +474,12 @@ describe('OrdersService', () => {
     const payload = orderCreate.mock.calls[0][0][0] as any;
     expect(payload.discountCents).toBe(0);
     expect(payload.totalCents).toBe(81980);
+  });
+
+  it('não aplica desconto Pix antes da escolha de meio no Checkout Pro', async () => {
+    const { service, orderCreate } = makeHarness();
+    await service.createOrder(userId.toString(), { ...validDto, paymentMethod: 'MERCADO_PAGO' });
+    expect(orderCreate.mock.calls[0][0][0].discountCents).toBe(0);
   });
 
   it('rejeita produto inexistente ou inativo', async () => {
@@ -583,7 +616,7 @@ describe('OrdersService', () => {
         ...validDto,
         couponCode: 'AGRO20-20000101',
       }),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow(NotFoundException);
     expect(couponModel.findOne).not.toHaveBeenCalled();
     expect(orderCreate).not.toHaveBeenCalled();
     expect(abortTransaction).toHaveBeenCalledTimes(1);

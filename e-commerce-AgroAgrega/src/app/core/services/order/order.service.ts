@@ -113,52 +113,38 @@ export class OrderService {
   }
 
   private normalizeImagePath(imagePath: string): string {
-    let img = imagePath.replace(
-      /\.(png|jpe?g|gif|bmp|tiff?|avif)(?=([?#]|$))/i,
-      '.webp',
-    );
-    if (/^https?:\/\//i.test(img)) return img;
+    const img = imagePath.replace(/\.(png|jpe?g|gif|bmp|tiff?|avif)(?=([?#]|$))/i, '.webp');
+
+    if (/^https?:\/\//i.test(img)) {
+      return img;
+    }
 
     return `/${img.replace(/^\/+/, '')}`;
   }
 
   cancelOrder(orderId: string): void {
-    this.orders.update((orders) => {
-      return orders.map((order) => {
-        if (order.id === orderId) {
-          return {
-            ...order,
-            status: OrderStatus.Cancelled,
-          };
-        }
-
-        return order;
-      });
-    });
+    this.orders.update((orders) =>
+      orders.map((order) =>
+        order.id === orderId ? { ...order, status: OrderStatus.Cancelled } : order,
+      ),
+    );
   }
 
   updateOrderStatus(orderId: string, status: OrderStatus): void {
-    this.orders.update((orders) => orders.map((order) => order.id === orderId ? { ...order, status } : order));
+    this.orders.update((orders) =>
+      orders.map((order) => (order.id === orderId ? { ...order, status } : order)),
+    );
   }
 
-  updateOrderStatusByMercadoPagoId(
-    mercadoPagoOrderId: string,
-    status: OrderStatus,
-  ): void {
-    this.orders.update((orders) => {
-      return orders.map((order) => {
-        if (order.mercadoPagoOrderId === mercadoPagoOrderId) {
-          return {
-            ...order,
-            status,
-          };
-        }
-
-        return order;
-      });
-    });
+  updateOrderStatusByMercadoPagoId(mercadoPagoPreferenceId: string, status: OrderStatus): void {
+    this.orders.update((orders) =>
+      orders.map((order) =>
+        order.mercadoPagoPreferenceId === mercadoPagoPreferenceId
+          ? { ...order, status }
+          : order,
+      ),
+    );
   }
-
   createOrder(
     cartItem: CartItemModel[],
     customerName: string,
@@ -168,7 +154,7 @@ export class OrderService {
     paymentMethod: OrderPaymentMethod,
     address: AddressModel,
     status: OrderStatus = OrderStatus.Pending,
-    mercadoPagoOrderId?: string,
+    mercadoPagoPreferenceId?: string,
   ): void {
     const userId = this.auth.currentUserId();
 
@@ -177,9 +163,12 @@ export class OrderService {
       return;
     }
 
+    // O pedido guarda uma cópia do endereço, sem o ID do cadastro original.
+    const { id: _addressId, ...shippingAddress } = address;
+
     const newOrder: OrderModel = {
       id: globalThis.crypto.randomUUID(),
-      mercadoPagoOrderId,
+      mercadoPagoPreferenceId,
       userId,
       customerName,
       items: cartItem.map((item) => ({
@@ -197,7 +186,7 @@ export class OrderService {
       status,
       createdAt: new Date().toISOString(),
       paymentMethod,
-      address,
+      address: shippingAddress,
     };
 
     this.orders.update((orders) => [...orders, newOrder]);

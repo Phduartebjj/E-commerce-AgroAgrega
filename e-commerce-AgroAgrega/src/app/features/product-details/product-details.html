@@ -475,12 +475,15 @@
                 aria-label="Sua pergunta"
                 maxlength="300"
                 required /></label
-            ><button type="submit" class="neon-action">
-              <svg class="icon"><use href="#pd-headset" /></svg>Perguntar
+            ><button type="submit" class="neon-action" [disabled]="questionSubmitting">
+              <svg class="icon"><use href="#pd-headset" /></svg>{{ questionSubmitting ? 'Enviando...' : 'Perguntar' }}
             </button>
           </form>
           @if (questionFeedback) {
             <p class="form-feedback" role="status">{{ questionFeedback }}</p>
+          }
+          @if (questionsLoading && questions.length === 0) {
+            <p role="status">Carregando perguntas...</p>
           }
           <div class="question-list">
             @for (question of questions; track $index; let i = $index) {
@@ -496,11 +499,20 @@
                   >
                 </button>
                 @if (openQuestionIndex === i) {
-                  <p>{{ question.answer }}</p>
+                  @if (question.answer) {
+                    <p>{{ question.answer }}</p>
+                  } @else {
+                    <p class="question-pending">Aguardando resposta.</p>
+                  }
                 }
               </div>
             }
           </div>
+          @if (hasMoreQuestions) {
+            <button type="button" class="all-reviews" (click)="loadMoreQuestions()" [disabled]="questionsLoading">
+              {{ questionsLoading ? 'Carregando...' : 'Carregar mais perguntas' }}
+            </button>
+          }
         </section>
       </div>
 
@@ -689,6 +701,14 @@
                   </article>
                 }
               </div>
+              @if (reviewsLoading) {
+                <p role="status">Carregando avaliações...</p>
+              }
+              @if (hasMoreReviews) {
+                <button type="button" class="all-reviews" (click)="loadMoreReviews()" [disabled]="reviewsLoading">
+                  Carregar mais avaliações
+                </button>
+              }
               <form class="review-form" (ngSubmit)="submitReview()">
                 <h3>Avalie este produto</h3>
                 <div class="review-stars">
@@ -706,7 +726,8 @@
                 <textarea
                   name="review"
                   [(ngModel)]="reviewText"
-                  maxlength="300"
+                  minlength="10"
+                  maxlength="1000"
                   placeholder="Conte sua experiência..."
                   aria-label="Sua avaliação"
                   required
@@ -714,11 +735,14 @@
                 ><button
                   type="submit"
                   class="primary-button"
-                  [disabled]="!selectedRating || !reviewText.trim()"
+                  [disabled]="reviewSubmitting || !selectedRating || reviewText.trim().length < 10"
                 >
-                  Enviar avaliação
+                  {{ reviewSubmitting ? 'Enviando...' : 'Enviar avaliação' }}
                 </button>
               </form>
+              @if (reviewFeedback) {
+                <p class="form-feedback" role="status">{{ reviewFeedback }}</p>
+              }
             }
             @case ('presentation') {
               <h2 id="dialog-title">Apresentação do produto</h2>
@@ -750,9 +774,10 @@
     </section>
   } @else {
     <section class="not-found">
-      <h1>Produto não encontrado</h1>
       @if (productLoadError) {
-        <p role="alert">{{ productLoadError }}</p>
+        <h1 role="alert">{{ productLoadError }}</h1>
+      } @else {
+        <h1>Produto não encontrado</h1>
       }
       <a routerLink="/products">Voltar ao catálogo</a>
     </section>

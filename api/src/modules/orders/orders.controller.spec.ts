@@ -210,6 +210,19 @@ describe('OrdersController (HTTP)', () => {
     });
   });
 
+  it('encaminha a opção expressa validada ao serviço de pedidos', async () => {
+    await request(app.getHttpServer())
+      .post('/api/v1/orders')
+      .set('Authorization', 'Bearer token-valido')
+      .send({ ...validOrder, shippingOption: 'express' })
+      .expect(201);
+
+    expect(ordersService.createOrder).toHaveBeenCalledWith(
+      jwtPayload.sub,
+      expect.objectContaining({ shippingOption: 'express' }),
+    );
+  });
+
   it.each([
     [
       'preço unitário adulterado',

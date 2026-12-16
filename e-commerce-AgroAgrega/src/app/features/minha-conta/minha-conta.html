@@ -273,7 +273,7 @@
         <div>
           <h2 id="avatar-picker-title">Escolha como você quer aparecer</h2>
           <p>
-            {{ avatar.options.length }} opções disponíveis. A seleção fica salva neste dispositivo.
+            {{ avatar.options.length }} opções disponíveis. A seleção fica salva na sua conta.
           </p>
         </div>
       </div>
@@ -297,7 +297,7 @@
       </div>
     </div>
     <p class="photo-feedback" role="status" aria-live="polite">
-      {{ photoLoading() ? 'Preparando sua foto…' : photoMessage() }}
+      {{ photoLoading() ? 'Salvando seu avatar…' : photoMessage() }}
     </p>
     @if (photoError()) {
       <p class="photo-error" role="alert">{{ photoError() }}</p>

@@ -32,7 +32,7 @@ export class OfferProductCardComponent {
   });
   readonly imageUnavailable = signal(false);
   readonly discount = computed(() =>
-    calculateDiscountPercent(this.product().price, this.product().originalPrice),
+    this.product().flashOfferDiscount ?? calculateDiscountPercent(this.product().price, this.product().originalPrice),
   );
   readonly savings = computed(() =>
     Math.max(0, (this.product().originalPrice ?? this.product().price) - this.product().price),

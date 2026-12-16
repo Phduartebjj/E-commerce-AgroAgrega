@@ -1,3 +1,5 @@
+import { signal } from '@angular/core';
+import { testProduct } from '@mocks/product-fixtures';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -5,22 +7,20 @@ import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 
 import { ProductDetails } from './product-details';
 import { Cart } from '../../core/services/cart/cart.service';
-import { CepService } from '../../core/services/cep/cep';
+import { ShippingService } from '../../core/services/shipping/shipping.service';
 import { ProductService } from '../../core/services/product/product.service';
-import { CepModel } from '../../models/cep.model';
+import { TokenAuth } from '../../core/services/auth/token.service';
+import type { ShippingQuote } from '../../models/shipping';
 
 describe('ProductDetails', () => {
-  const productId = '1dsoifjasdf-1234-5678-90ab-cdefghijklmn';
+  const productId = 'station-test';
+  const shippingProductId = '507f1f77bcf86cd799439011';
   const referenceId = 'agro-040';
-  const address: CepModel = {
-    cep: '01001-000', logradouro: 'Praça da Sé', complemento: '', bairro: 'Sé',
-    localidade: 'São Paulo', uf: 'SP',
-  };
   let component: ProductDetails;
   let fixture: ComponentFixture<ProductDetails>;
   let route: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let cart: { addCartItem: ReturnType<typeof vi.fn> };
-  let cep: { getCep: ReturnType<typeof vi.fn> };
+  let shipping: { quote: ReturnType<typeof vi.fn> };
 
   function navigateTo(id: string): void {
     route.next(convertToParamMap({ id }));
@@ -34,24 +34,53 @@ describe('ProductDetails', () => {
     return match!;
   }
 
+
+  function createShippingQuote(quantity: number, postalCode: string): ShippingQuote {
+    return {
+      productId: shippingProductId, quantity,
+      destinationPostalCode: postalCode,
+      destinationLabel: 'S\u00e3o Paulo/SP',
+      originPostalCode: '20211060',
+      simulated: true, packageEstimated: true,
+      options: [
+        { id: 'economic', carrier: 'Transportadora de teste', service: 'Entrega econ\u00f4mica',
+          price: 12.5 * quantity, deliveryDays: { min: 4, max: 7 } },
+        { id: 'express', carrier: 'Transportadora de teste', service: 'Entrega expressa',
+          price: 19.9 * quantity, deliveryDays: { min: 1, max: 3 } },
+      ],
+    };
+  }
+
+  function useApiProductIdForShipping(): void {
+    if (!component.product) throw new Error('Produto de teste não carregado.');
+    component.product = { ...component.product, id: shippingProductId };
+  }
+
   beforeEach(async () => {
     localStorage.removeItem(`agroagrega-product-questions:${productId}`);
     localStorage.removeItem(`agroagrega-product-questions:${referenceId}`);
     route = new BehaviorSubject(convertToParamMap({ id: productId }));
     cart = { addCartItem: vi.fn() };
-    cep = { getCep: vi.fn().mockReturnValue(of(address)) };
+    shipping = { quote: vi.fn().mockImplementation((_product: unknown, quantity: number, postalCode: string) => of(createShippingQuote(quantity, postalCode))) };
     await TestBed.configureTestingModule({
       imports: [ProductDetails],
       providers: [
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { paramMap: route } },
         { provide: Cart, useValue: cart },
-        { provide: CepService, useValue: cep },
+        { provide: ShippingService, useValue: shipping },
       ],
     }).compileComponents();
     const productService = TestBed.inject(ProductService);
+    const products = [
+      testProduct({ id: productId, title: 'Estação Meteorológica' }),
+      ...[3, 1, 5, 2, 4].map(weeklySales => testProduct({ id: 'sensor-' + weeklySales, weeklySales })),
+      testProduct({ id: 'seeds', category: 'Insumos', brand: 'Biomatrix', title: 'Sementes' }),
+      testProduct({ id: referenceId, category: 'Insumos', title: 'Adubo', price: 112.43, originalPrice: 128.9, rating: 4.6 }),
+    ];
+    vi.spyOn(productService, 'getProducts').mockReturnValue(signal(products));
     vi.spyOn(productService, 'getProductDetails').mockImplementation((id) => {
-      const product = productService.getProductById(id);
+      const product = products.find(item => item.id === id);
       return product
         ? of(product)
         : throwError(
@@ -70,12 +99,13 @@ describe('ProductDetails', () => {
   afterEach(() => {
     localStorage.removeItem(`agroagrega-product-questions:${productId}`);
     localStorage.removeItem(`agroagrega-product-questions:${referenceId}`);
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   it('carrega o produto da rota e apresenta seu conteúdo real', () => {
     expect(component.id).toBe(productId);
-    expect(component.product?.title).toBe('Kit Estação Meteorológica Inteligente AgroSense Pro');
+    expect(component.product?.title).toBe('Estação Meteorológica');
     expect(fixture.nativeElement.querySelector('h1').textContent).toContain(component.product!.title);
     expect(component.displaySku).toBe(productId);
     expect(component.isReferenceProduct).toBe(false);
@@ -102,9 +132,19 @@ describe('ProductDetails', () => {
     expect(component.displaySpecifications).toContainEqual({ label: 'Código do produto', value: productId });
   });
 
+  it('remove o detalhe anterior e distingue indisponibilidade de um produto inexistente', () => {
+    vi.spyOn(TestBed.inject(ProductService), 'getProductDetails')
+      .mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    navigateTo(referenceId);
+    expect(component.product).toBeUndefined();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar o produto');
+    expect(fixture.nativeElement.textContent).not.toContain('Produto não encontrado');
+    expect(fixture.nativeElement.querySelector('.related-product')).toBeNull();
+  });
+
   it('mantém galeria e informações disponíveis para todos os produtos', () => {
     const products = TestBed.inject(ProductService).getProducts()();
-    expect(products).toHaveLength(52);
+    expect(products.length).toBeGreaterThan(0);
     for (const product of products) {
       component.product = product;
       expect(component.galleryViews.length).toBeGreaterThanOrEqual(2);
@@ -217,7 +257,11 @@ describe('ProductDetails', () => {
   });
 
   it('mantém a pergunta na sessão caso o armazenamento esteja indisponível', () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
+    vi.stubGlobal('localStorage', {
+      getItem: vi.fn().mockReturnValue(null),
+      setItem: vi.fn(() => { throw new Error('Storage unavailable'); }),
+      removeItem: vi.fn(),
+    });
     component.questionText = 'Como instalar?';
     component.submitQuestion();
     expect(component.questions[0].question).toBe('Como instalar?');
@@ -227,7 +271,7 @@ describe('ProductDetails', () => {
   it('rejeita CEP incompleto sem consultar a rede', () => {
     component.shippingCep = '123';
     component.calculateShipping();
-    expect(cep.getCep).not.toHaveBeenCalled();
+    expect(shipping.quote).not.toHaveBeenCalled();
     expect(component.shippingError).toContain('8 dígitos');
     expect(component.shippingLoading).toBe(false);
     expect(component.shippingResult).toBeNull();
@@ -235,8 +279,9 @@ describe('ProductDetails', () => {
 
   it('consulta um CEP válido com o serviço simulado e mostra a entrega', () => {
     component.shippingCep = '01001-000';
+    useApiProductIdForShipping();
     component.calculateShipping();
-    expect(cep.getCep).toHaveBeenCalledWith('01001000');
+    expect(shipping.quote).toHaveBeenCalledWith(component.product, 1, '01001000');
     expect(component.shippingResult?.destinationLabel).toContain('São Paulo');
     expect(component.shippingResult?.simulated).toBe(true);
     expect(component.shippingResult?.originPostalCode).toBe('20211060');
@@ -247,39 +292,42 @@ describe('ProductDetails', () => {
   });
 
   it('informa CEP inexistente e falha de consulta sem deixar carregamento ativo', () => {
-    cep.getCep.mockReturnValue(of({ erro: true }));
+    shipping.quote.mockReturnValue(throwError(() => new Error('Produto n\u00e3o encontrado ou indispon\u00edvel para entrega.')));
     component.shippingCep = '99999999';
+    useApiProductIdForShipping();
     component.calculateShipping();
     expect(component.shippingError).toContain('não encontrado');
     expect(component.shippingResult).toBeNull();
-    cep.getCep.mockReturnValue(throwError(() => new Error('offline')));
+    shipping.quote.mockReturnValue(throwError(() => new Error('N\u00e3o foi poss\u00edvel consultar o frete.')));
     component.calculateShipping();
     expect(component.shippingError).toContain('Não foi possível');
     expect(component.shippingLoading).toBe(false);
   });
 
   it('ignora uma consulta de CEP que terminou após trocar de produto', () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     navigateTo(referenceId);
-    response.next(address);
+    response.next(createShippingQuote(1, '01001000'));
     response.complete();
     expect(component.shippingResult).toBeNull();
     expect(component.shippingLoading).toBe(false);
   });
 
   it('mostra o resultado assíncrono e libera o botão sem outro clique na tela', async () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.openModal('shipping');
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     await fixture.whenStable();
     expect(button('Consultando...').disabled).toBe(true);
 
-    response.next(address);
+    response.next(createShippingQuote(1, '01001000'));
     response.complete();
     await fixture.whenStable();
 
@@ -292,10 +340,11 @@ describe('ProductDetails', () => {
   });
 
   it('mostra erro assíncrono e permite tentar novamente', async () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.openModal('shipping');
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     await fixture.whenStable();
     response.error(new Error('Não foi possível consultar o CEP.'));
@@ -305,17 +354,18 @@ describe('ProductDetails', () => {
   });
 
   it('cancela a consulta e limpa valores ao editar o CEP', async () => {
-    const response = new Subject<CepModel>();
-    cep.getCep.mockReturnValue(response);
+    const response = new Subject<ShippingQuote>();
+    shipping.quote.mockReturnValue(response);
     component.openModal('shipping');
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     await fixture.whenStable();
     const input = fixture.nativeElement.querySelector('input[name="cep"]') as HTMLInputElement;
     input.value = '20211060';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await fixture.whenStable();
-    response.next(address);
+    response.next(createShippingQuote(1, '01001000'));
     expect(component.shippingResult).toBeNull();
     expect(component.shippingLoading).toBe(false);
     expect(response.observed).toBe(false);
@@ -323,6 +373,7 @@ describe('ProductDetails', () => {
 
   it('recalcula pela quantidade atual sem manter uma cotação antiga', () => {
     component.shippingCep = '01001000';
+    useApiProductIdForShipping();
     component.calculateShipping();
     const firstPrice = component.shippingResult!.options[0].price;
     component.increaseQuantity();
@@ -381,6 +432,7 @@ describe('ProductDetails', () => {
     const host = fixture.nativeElement as HTMLElement;
     const cards = Array.from(host.querySelectorAll<HTMLAnchorElement>('.related-product'));
     expect(cards).toHaveLength(4);
+    expect(component.relatedProducts.map(p => p.weeklySales)).toEqual([5, 4, 3, 2]);
     for (const [index, card] of cards.entries()) {
       const related = component.sidebarRelatedProducts[index];
       expect(related.id).not.toBe(component.product!.id);
@@ -419,6 +471,77 @@ describe('ProductDetails', () => {
     expect(component.displayReviewCount).toBe(previousCount + 1);
     expect(component.reviewText).toBe('');
     expect(component.selectedRating).toBe(0);
+  });
+
+  it('carrega avaliações e perguntas da API e atualiza a nota ao avaliar', () => {
+    const service = TestBed.inject(ProductService);
+    const apiId = '665f00000000000000000001';
+    const apiReview = {
+      id: '665f00000000000000000002',
+      authorName: 'Maria Silva',
+      stars: 4,
+      text: 'Atendeu muito bem ao que eu precisava.',
+      createdAt: '2026-12-01T10:00:00.000Z',
+    };
+    vi.spyOn(service, 'getProductDetails').mockReturnValue(of({
+      ...component.product!,
+      id: apiId,
+      rating: 4.5,
+      reviewCount: 2,
+    }));
+    const getReviews = vi.spyOn(service, 'getProductReviews').mockReturnValue(of({
+      items: [apiReview],
+      total: 2,
+      page: 1,
+      limit: 10,
+      ratingDistribution: [{ stars: 4, count: 2 }],
+    }));
+    const getQuestions = vi.spyOn(service, 'getProductQuestions').mockReturnValue(of({
+      items: [{
+        id: '665f00000000000000000003',
+        authorName: 'João Souza',
+        text: 'Esse sensor funciona com energia solar?',
+        createdAt: '2026-12-01T10:00:00.000Z',
+      }],
+      total: 1,
+      page: 1,
+      limit: 10,
+    }));
+    const createdReview = {
+      review: { ...apiReview, stars: 5 },
+      product: { rating: 4.7, reviewCount: 3 },
+    };
+    const createReview = vi.spyOn(service, 'createProductReview').mockReturnValue(of(createdReview));
+    const createQuestion = vi.spyOn(service, 'createProductQuestion').mockReturnValue(of({
+      id: '665f00000000000000000004',
+      authorName: 'Yuri',
+      text: 'Qual é o prazo de garantia?',
+      createdAt: '2026-12-02T10:00:00.000Z',
+    }));
+    vi.spyOn(TestBed.inject(TokenAuth), 'getAccessToken').mockReturnValue('valid-token');
+
+    navigateTo(apiId);
+    expect(getReviews).toHaveBeenCalledWith(apiId);
+    expect(getQuestions).toHaveBeenCalledWith(apiId);
+    expect(component.reviews[0].author).toBe('Maria Silva');
+    expect(component.questions[0].question).toBe('Esse sensor funciona com energia solar?');
+
+    component.selectRating(5);
+    component.reviewText = 'Ficou melhor do que eu esperava.';
+    component.submitReview();
+    expect(createReview).toHaveBeenCalledWith(apiId, {
+      stars: 5,
+      text: 'Ficou melhor do que eu esperava.',
+    });
+    expect(component.reviewAverage).toBe(4.7);
+    expect(component.displayReviewCount).toBe(3);
+
+    component.questionText = 'Qual é o prazo de garantia?';
+    component.submitQuestion();
+    expect(createQuestion).toHaveBeenCalledWith(apiId, {
+      text: 'Qual é o prazo de garantia?',
+    });
+    expect(component.questions[0].question).toBe('Qual é o prazo de garantia?');
   });
 
   it('limpa os controles abertos ao navegar para outro produto', () => {

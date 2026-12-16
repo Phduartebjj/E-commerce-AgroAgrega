@@ -1,7 +1,9 @@
+import { HttpClient } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { vi } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { of, throwError } from 'rxjs';
 
 import { AddressService } from '@core/services/address/address.service';
 import { Auth } from '@core/services/auth/auth.service';
@@ -22,9 +24,16 @@ describe('MinhaConta', () => {
       providers: [
         provideRouter([]),
         {
+          provide: HttpClient,
+          useValue: {
+            get: () => of({ data: { avatarPreset: 'farmer' } }),
+            patch: (_url: string, data: unknown) => of({ data }),
+          },
+        },
+        {
           provide: Auth,
           useValue: {
-            currentUserId: signal(null),
+            currentUserId: signal('user-1'),
             getName: () => 'Usuário Teste',
             getEmail: () => 'usuario@email.com',
             getId: () => 'user-1',
@@ -42,8 +51,7 @@ describe('MinhaConta', () => {
         {
           provide: AddressService,
           useValue: {
-            getAddresses: () => [],
-            saveAddresses: () => undefined,
+            getAddresses: () => of([]),
           },
         },
         {
@@ -70,11 +78,22 @@ describe('MinhaConta', () => {
     expect(host.querySelectorAll('.avatar-options img.avatar-art')).toHaveLength(12);
     const option = host.querySelector('[data-avatar="confident"]')!.closest('button')!;
     option.click();
+    expect(component.photoMessage()).toBe('');
     await fixture.whenStable();
+    expect(component.photoMessage()).toBe('Avatar atualizado!');
     expect(option.getAttribute('aria-pressed')).toBe('true');
     expect(host.querySelector('.profile-avatar--current img')?.getAttribute('src')).toBe(
       'assets/images/avatars/confident.png',
     );
+  });
+
+  it('keeps the previous avatar and reports a failed update', async () => {
+    vi.spyOn(TestBed.inject(HttpClient), 'patch').mockReturnValueOnce(throwError(() => new Error()));
+    await component.selectAvatar('confident');
+    expect(component.avatar.isSelected('farmer')).toBe(true);
+    expect(component.photoMessage()).toBe('');
+    expect(component.photoError()).toContain('Não foi possível salvar');
+    expect(component.photoLoading()).toBe(false);
   });
 
   it('should open the gallery from the camera without forcing capture', () => {
@@ -87,7 +106,7 @@ describe('MinhaConta', () => {
   });
 
   it('should keep the current avatar and show feedback for an invalid photo', async () => {
-    component.selectAvatar('sunglasses');
+    await component.selectAvatar('sunglasses');
     const input = document.createElement('input');
     Object.defineProperty(input, 'files', {
       value: [new File(['text'], 'file.txt', { type: 'text/plain' })],
@@ -102,7 +121,7 @@ describe('MinhaConta', () => {
   });
 
   it('should leave the selection unchanged when the gallery is cancelled', async () => {
-    component.selectAvatar('waving');
+    await component.selectAvatar('waving');
     const input = document.createElement('input');
     await component.onPhotoSelected({ target: input } as unknown as Event);
     expect(component.avatar.isSelected('waving')).toBe(true);

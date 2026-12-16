@@ -6,8 +6,12 @@ export const PAYMENT_METHODS = [
   'CREDIT_CARD',
   'DEBIT_CARD',
   'BOLETO',
+  'MERCADO_PAGO',
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const SHIPPING_OPTIONS = ['economic', 'express'] as const;
+export type ShippingOption = (typeof SHIPPING_OPTIONS)[number];
 
 export const STATUS = [
   'PENDING',
@@ -93,6 +97,9 @@ export class Order {
   @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
   userId: Types.ObjectId;
 
+  @Prop({ required: true, enum: SHIPPING_OPTIONS, type: String, default: 'economic' })
+  shippingOption: ShippingOption;
+
   @Prop({ required: true, enum: PAYMENT_METHODS, type: String })
   paymentMethod: PaymentMethod;
 
@@ -119,8 +126,12 @@ export class Order {
   @Prop({ type: String, trim: true, uppercase: true })
   couponCode?: string;
 
-  @Prop({ type: String })
-  mercadoPagoPaymentId?: string;
+  @Prop({ type: String, trim: true })
+  mercadoPagoPreferenceId?: string;
+
+  @Prop({ type: String, select: false })
+  mercadoPagoPreferenceRequestId?: string;
+
   @Prop({ required: true, type: ShippingAddressSchema })
   shippingAddress: ShippingAddress;
 }

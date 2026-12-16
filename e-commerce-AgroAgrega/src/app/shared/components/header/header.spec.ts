@@ -5,6 +5,7 @@ import { provideRouter, Router } from '@angular/router';
 import { Auth } from '@core/services/auth/auth.service';
 import { Cart } from '@core/services/cart/cart.service';
 import { FavoritesService } from '@core/services/favorites/favorites.service';
+import { AvatarService } from '@core/services/avatar/avatar.service';
 import { ProductModel } from '@models/product';
 import { Header } from './header';
 
@@ -22,6 +23,13 @@ describe('Header', () => {
         {
           provide: FavoritesService,
           useValue: { count: () => 0, favorites: signal([]), reload: reloadFavorites },
+        },
+        {
+          provide: AvatarService,
+          useValue: {
+            selectedAvatar: () => ({ id: 'farmer', image: 'assets/images/avatars/farmer.png' }),
+            customPhoto: signal<string | null>(null),
+          },
         },
         {
           provide: Auth,

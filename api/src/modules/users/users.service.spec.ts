@@ -27,6 +27,7 @@ const query = (result: unknown) => ({
 const makeService = () => {
   const userModel = {
     findById: vi.fn(),
+    findByIdAndUpdate: vi.fn(),
     findOneAndUpdate: vi.fn(),
     exists: vi.fn(),
   };
@@ -37,6 +38,40 @@ const makeService = () => {
   );
   return { service, userModel, productsService };
 };
+
+describe('UsersService.activateAgroPlus', () => {
+  it('ativa uma vez e preserva a data original nas chamadas seguintes', async () => {
+    const { service, userModel } = makeService();
+    const agroPlus = { active: true, activatedAt: new Date('2026-12-10') };
+    userModel.findOneAndUpdate
+      .mockReturnValueOnce(query({ agroPlus }))
+      .mockReturnValueOnce(query(null));
+    userModel.findById.mockReturnValue(query({ agroPlus }));
+    await expect(service.activateAgroPlus(userId)).resolves.toEqual(agroPlus);
+    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: userId, 'agroPlus.active': { $ne: true } },
+      {
+        $set: {
+          'agroPlus.active': true,
+          'agroPlus.activatedAt': expect.any(Date),
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    expect(userModel.findById).not.toHaveBeenCalled();
+    await expect(service.activateAgroPlus(userId)).resolves.toEqual(agroPlus);
+    expect(userModel.findById).toHaveBeenCalledWith(userId);
+  });
+
+  it('recusa usuário inexistente', async () => {
+    const { service, userModel } = makeService();
+    userModel.findOneAndUpdate.mockReturnValue(query(null));
+    userModel.findById.mockReturnValue(query(null));
+    await expect(service.activateAgroPlus(userId)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+});
 
 describe('UsersService favorites', () => {
   const favoritesQuery = (result: unknown) => {
@@ -198,5 +233,75 @@ describe('UsersService addresses', () => {
       { $pull: { addresses: { _id: addressId } } },
       { returnDocument: 'after' },
     );
+  });
+});
+
+describe('UsersService profile updates', () => {
+  const profileQuery = (result: unknown) => ({
+    select: vi.fn().mockReturnValue({
+      lean: vi.fn().mockReturnValue({
+        exec: vi.fn().mockResolvedValue(result),
+      }),
+    }),
+  });
+
+  it('persists profile fields and returns only the profile data', async () => {
+    const { service, userModel } = makeService();
+    const updatedUser = {
+      id: userId,
+      email: 'cliente@example.com',
+      role: 'USER',
+      avatarPreset: 'farmer',
+      avatarPhoto: 'data:image/jpeg;base64,/9j/',
+      notificationPreferences: { ordersNotification: false },
+    };
+    const updateQuery = profileQuery(updatedUser);
+    userModel.findByIdAndUpdate.mockReturnValue(updateQuery);
+
+    const result = await service.updateMyProfile(userId, {
+      avatarPhoto: updatedUser.avatarPhoto,
+      notificationPreferences: { ordersNotification: false },
+    });
+
+    expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      userId,
+      {
+        $set: {
+          avatarPhoto: updatedUser.avatarPhoto,
+          'notificationPreferences.ordersNotification': false,
+        },
+      },
+      { returnDocument: 'after', runValidators: true },
+    );
+    expect(updateQuery.select).toHaveBeenCalledWith('+avatarPhoto');
+    expect(result).toEqual({
+      avatarPreset: updatedUser.avatarPreset,
+      avatarPhoto: updatedUser.avatarPhoto,
+      notificationPreferences: updatedUser.notificationPreferences,
+    });
+  });
+
+  it('clears the custom photo when selecting a preset avatar', async () => {
+    const { service, userModel } = makeService();
+    userModel.findByIdAndUpdate.mockReturnValue(
+      profileQuery({ id: userId, avatarPreset: 'waving' }),
+    );
+
+    await service.updateMyProfile(userId, { avatarPreset: 'waving' });
+
+    expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      userId,
+      { $set: { avatarPreset: 'waving' }, $unset: { avatarPhoto: 1 } },
+      { returnDocument: 'after', runValidators: true },
+    );
+  });
+
+  it('reports a missing user', async () => {
+    const { service, userModel } = makeService();
+    userModel.findByIdAndUpdate.mockReturnValue(profileQuery(null));
+
+    await expect(
+      service.updateMyProfile(userId, { avatarPreset: 'farmer' }),
+    ).rejects.toThrow(NotFoundException);
   });
 });

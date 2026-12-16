@@ -1,27 +1,19 @@
 import { isPlatformBrowser } from '@angular/common';
 import {
   Component,
+  computed,
   DestroyRef,
-  effect,
   inject,
   PLATFORM_ID,
+  signal,
 } from '@angular/core';
-import { ActivatedRoute, RouterLink } from '@angular/router';
-import {
-  catchError,
-  exhaustMap,
-  filter,
-  finalize,
-  of,
-  take,
-  takeWhile,
-  timer,
-} from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { catchError, finalize, of } from 'rxjs';
 
-import { OrderService } from '@core/services/order/order.service';
-import { PaymentApiService } from '@core/services/payment-api.service';
-import { OrderStatus } from '@models/order';
+import { OrdersApiService } from '@core/services/order/orders-api.service';
+import { getApiErrorMessage } from '@core/utils/api-error-message';
+import type { OrderModel } from '@models/order';
 
 import { OrderComponent } from './order/order';
 
@@ -32,128 +24,50 @@ import { OrderComponent } from './order/order';
   styleUrl: './orders.css',
 })
 export class Orders {
-  private readonly orderService = inject(OrderService);
-  private readonly paymentApiService = inject(PaymentApiService);
+  private readonly ordersApiService = inject(OrdersApiService);
+  private readonly apiOrders = signal<OrderModel[]>([]);
+
+  protected readonly orders = computed(() =>
+    [...this.apiOrders()].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+    ),
+  );
+
+  protected readonly ordersLoading = signal(false);
+  protected readonly ordersError = signal('');
   private readonly route = inject(ActivatedRoute);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly syncingPaymentIds = new Set<string>();
-
-  protected readonly orders = this.orderService.getOrders();
-
-  protected readonly paymentStatus =
-    this.route.snapshot.queryParamMap.get('payment');
+  protected readonly paymentStatus = this.route.snapshot.queryParamMap.get('payment');
 
   constructor() {
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
+    this.loadApiOrders();
 
-    effect(() => {
-      const orders = this.orders();
-
-      if (!orders.length) {
-        return;
-      }
-
-      this.syncPendingPayments();
-    });
   }
 
-  private syncPendingPayments(): void {
-    if (!this.paymentApiService.enabled) return;
-    const pendingOrders = this.orders().filter(
-      (order) =>
-        order.status === OrderStatus.Pending &&
-        !!order.mercadoPagoOrderId,
-    );
+  private loadApiOrders(): void {
+    this.ordersLoading.set(true);
+    this.ordersError.set('');
 
-    for (const order of pendingOrders) {
-      const mercadoPagoOrderId = order.mercadoPagoOrderId;
+    this.ordersApiService
+      .getOrders()
+      .pipe(
+        catchError((error: unknown) => {
+          this.ordersError.set(
+            getApiErrorMessage(error, 'Não foi possível carregar seus pedidos. Tente novamente.'),
+          );
 
-      if (!mercadoPagoOrderId) {
-        continue;
-      }
-
-      if (this.syncingPaymentIds.has(mercadoPagoOrderId)) {
-        continue;
-      }
-
-      this.syncingPaymentIds.add(mercadoPagoOrderId);
-
-      timer(0, 2000)
-        .pipe(
-          take(60),
-
-          exhaustMap(() =>
-            this.paymentApiService
-              .consultarPedido(mercadoPagoOrderId)
-              .pipe(
-                catchError((error) => {
-                  console.error(
-                    '[Mercado Pago] Erro ao consultar pedido:',
-                    mercadoPagoOrderId,
-                    error,
-                  );
-
-                  return of(null);
-                }),
-              ),
-          ),
-
-          filter((payment) => payment !== null),
-
-          takeWhile(
-            (payment) => {
-              const confirmed =
-                payment.status === 'processed' &&
-                payment.statusDetail === 'accredited';
-
-              console.log(
-                '[Mercado Pago] Status do pedido:',
-                mercadoPagoOrderId,
-                {
-                  status: payment.status,
-                  statusDetail: payment.statusDetail,
-                  confirmed,
-                },
-              );
-
-              return !confirmed;
-            },
-            true,
-          ),
-
-          finalize(() => {
-            this.syncingPaymentIds.delete(mercadoPagoOrderId);
-
-            console.log(
-              '[Mercado Pago] Fim da sincronização:',
-              mercadoPagoOrderId,
-            );
-          }),
-
-          takeUntilDestroyed(this.destroyRef),
-        )
-        .subscribe({
-          next: (payment) => {
-            if (
-              payment.status === 'processed' &&
-              payment.statusDetail === 'accredited'
-            ) {
-              console.log(
-                '[Mercado Pago] Pagamento confirmado! Atualizando pedido:',
-                mercadoPagoOrderId,
-              );
-
-              this.orderService.updateOrderStatusByMercadoPagoId(
-                mercadoPagoOrderId,
-                OrderStatus.Confirmed,
-              );
-            }
-          },
-        });
-    }
+          return of([] as OrderModel[]);
+        }),
+        finalize(() => this.ordersLoading.set(false)),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((orders) => {
+        this.apiOrders.set(orders);
+      });
   }
 }

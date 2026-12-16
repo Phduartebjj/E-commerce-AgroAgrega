@@ -161,3 +161,6 @@ ProductSchema.index(
   { title: 'text', description: 'text' },
   { default_language: 'portuguese', weights: { title: 3, description: 1 } },
 );
+ProductSchema.index({ active: 1, category: 1, priceCents: 1 });
+ProductSchema.index({ active: 1, brand: 1 });
+ProductSchema.index({ sellerId: 1 });

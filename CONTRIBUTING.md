@@ -110,18 +110,21 @@ Antes de pedir revisão:
 
 **Revisores:** Igor ou Gustavo Mendonça. É preciso **1 aprovação** para o merge. Quem abriu o PR não aprova o próprio PR.
 
----
+## 6. Checklist de segurança
 
-## 6. Checklist de segurança para recursos por usuário
+Antes de criar ou alterar rotas e recursos:
 
-Antes de criar ou alterar rotas que consultam recursos privados por ID:
-
-- [ ] Obter o usuário exclusivamente do JWT (user.sub), nunca de userId enviado no body ou query.
-- [ ] Consultar recursos privados usando o ID do recurso e o ID do proprietário no mesmo filtro.
-- [ ] Retornar 404 quando o recurso não existir ou pertencer a outra conta; não revelar sua existência com 403.
-- [ ] Criar testes em que o usuário B tenta consultar, atualizar ou excluir recurso do usuário A.
-- [ ] Em recursos aninhados, filtrar pelo usuário proprietário e pelo ID do recurso na mesma operação.
-- [ ] Em favoritos e carrinho, alterar somente o documento vinculado ao usuário autenticado.
-- [ ] Em respostas públicas, usar mapeamento explícito de campos permitidos; nunca expor CPF, e-mail, tokens ou dados privados.
-- [ ] Em webhooks, validar a assinatura antes de processar o evento e manter os segredos somente em variáveis de ambiente.
-- [ ] Garantir idempotência e proteção contra atualizações concorrentes em operações financeiras e mudanças de status.
+- [ ] Toda entrada (body, params e query) passa por um DTO Zod?
+- [ ] Rotas autenticadas usam `JwtAuthGuard`? Rotas administrativas usam `@Roles('ADMIN')`?
+- [ ] O usuário é obtido exclusivamente do JWT (`user.sub`), nunca de `userId` enviado pelo cliente?
+- [ ] Toda busca por recurso privado filtra o ID do recurso e o ID do proprietário na mesma operação?
+- [ ] Recursos inexistentes ou pertencentes a outra conta retornam 404, sem revelar sua existência com 403?
+- [ ] Recursos aninhados também filtram pelo proprietário e pelo ID do recurso?
+- [ ] Existem testes em que o usuário B tenta consultar, atualizar ou excluir recursos do usuário A?
+- [ ] Favoritos e carrinho alteram somente documentos vinculados ao usuário autenticado?
+- [ ] Respostas públicas usam mapeamento explícito de campos permitidos e nunca expõem CPF, e-mail, tokens ou dados privados?
+- [ ] Rotas caras ou públicas usam `@Throttle` quando necessário?
+- [ ] Pacotes novos estão declarados no `package.json`, e não apenas no lock?
+- [ ] Erros usam o código HTTP adequado e não expõem detalhes internos?
+- [ ] Webhooks validam a assinatura antes de processar eventos e mantêm segredos somente em variáveis de ambiente?
+- [ ] Operações financeiras e mudanças de status garantem idempotência e proteção contra atualizações concorrentes?

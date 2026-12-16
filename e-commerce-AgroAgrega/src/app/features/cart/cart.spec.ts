@@ -1,3 +1,7 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { apiProduct } from '@mocks/product-fixtures';
+import { ProductService } from '@core/services/product/product.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { CartComponent } from './cart';
@@ -26,19 +30,32 @@ describe('CartComponent', () => {
   };
 
   beforeEach(async () => {
+    localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [CartComponent, RouterLink, PrecoFormatadoPipe],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CartComponent);
     component = fixture.componentInstance;
     cart = TestBed.inject(Cart);
+    const items = [apiProduct(1), apiProduct(2)];
+    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products'))
+      .flush({ success: true, data: { items, total: items.length, page: 1, limit: 100 } });
     await fixture.whenStable();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('recomenda produtos da API fora do carrinho e trata erros sem apagar itens', () => {
+    const service = TestBed.inject(ProductService);
+    cart.addCartItem(service.getProducts()()[0]);
+    expect(component.recommendations().map(p => p.id)).toEqual([apiProduct(2).id]);
+    service.loadProducts();
+    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products'))
+      .error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar os produtos');
+    expect(fixture.nativeElement.querySelector('.recommendations')).toBeNull();
+    expect(cart.getCartItems()()).toHaveLength(1);
   });
 
   it('should render cart selection, sharing and reactive summary actions', () => {

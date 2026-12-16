@@ -5,6 +5,7 @@ import {
   DestroyRef,
   effect,
   inject,
+  linkedSignal,
   PLATFORM_ID,
   signal,
 } from '@angular/core';
@@ -13,7 +14,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Subject, catchError, of, switchMap } from 'rxjs';
 
 import { ProductCategory, ProductModel } from '@models/product';
-import { ProductService } from '../../core/services/product/product.service';
+import { CATALOG_ERROR, ProductService } from '../../core/services/product/product.service';
 import type {
   CatalogSortOrder,
   ProductCatalogQuery,
@@ -74,7 +75,7 @@ export class ProductsComponent {
   private readonly productService = inject(ProductService);
   private readonly platformId = inject(PLATFORM_ID);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly catalogRequests = new Subject<ProductCatalogQuery>();
+  private readonly catalogRequests = new Subject<ProductCatalogQuery | null>();
   private countdownTimer?: ReturnType<typeof setInterval>;
   private heroTimer?: ReturnType<typeof setTimeout>;
   private heroPointerInside = false;
@@ -152,8 +153,10 @@ export class ProductsComponent {
   readonly productCategories = this.productService.getProductCategories();
   readonly categoryFilters: CategoryFilter[] = ['Todos', ...this.productCategories];
   readonly apiCatalog = signal<ProductCatalogResponse | null>(null);
-  readonly catalogError = signal('');
-  readonly catalogLoading = signal(false);
+  private readonly pageError = signal('');
+  private readonly pageLoading = signal(false);
+  readonly catalogError = computed(() => this.productService.catalogError() || this.pageError());
+  readonly catalogLoading = computed(() => this.productService.catalogLoading() || this.pageLoading());
   readonly categoryProductCounts = computed(() =>
     this.productCategories.map((category) => ({
       category,
@@ -208,7 +211,7 @@ export class ProductsComponent {
     return Math.max(500, Math.ceil(highestPrice / 500) * 500);
   });
 
-  readonly maxPriceFilter = signal(this.maxCatalogPrice());
+  readonly maxPriceFilter = linkedSignal(this.maxCatalogPrice);
 
   readonly availableBrands = computed(() => {
     const apiBrands = this.apiCatalog()?.facets?.brands;
@@ -292,7 +295,7 @@ export class ProductsComponent {
   );
 
   readonly showFeaturedProducts = computed(
-    () => this.featureProductsOnFirstPage() && this.currentPage() === 1,
+    () => this.featureProductsOnFirstPage() && this.currentPage() === 1 && !!this.apiCatalog()?.items.length,
   );
 
   private readonly locallyFilteredProducts = computed(() => {
@@ -319,6 +322,10 @@ export class ProductsComponent {
 
     if (this.offersOnly()) {
       filtered = filtered.filter((product) => product.flashOffer);
+      if (this.selectedOfferTab() === 'ending') {
+        const today = this.currentTime().toISOString().slice(0, 10);
+        filtered = filtered.filter(product => product.flashOfferDate === today);
+      }
       if (this.discountOnly()) {
         filtered = filtered.filter((product) => (product.flashOfferDiscount ?? 0) >= 20);
       }
@@ -358,11 +365,11 @@ export class ProductsComponent {
   });
 
   readonly filteredProducts = computed(
-    () => this.apiCatalog()?.items ?? this.locallyFilteredProducts(),
+    () => this.offersOnly() ? this.locallyFilteredProducts() : this.apiCatalog()?.items ?? [],
   );
 
   readonly resultsLabel = computed(() => {
-    const count = this.apiCatalog()?.pagination.total ?? this.locallyFilteredProducts().length;
+    const count = this.apiCatalog()?.pagination.total ?? this.filteredProducts().length;
 
     if (this.offersOnly()) {
       return `${count} ${count === 1 ? 'oferta relâmpago ativa' : 'ofertas relâmpago ativas'}`;
@@ -432,25 +439,30 @@ export class ProductsComponent {
     if (this.productService.hasApiClient) {
       const requestSubscription = this.catalogRequests.pipe(
         switchMap((query) => {
-          this.catalogLoading.set(true);
-          this.catalogError.set('');
+          this.apiCatalog.set(null);
+          this.pageError.set('');
+          this.pageLoading.set(!!query);
+          if (!query) return of(null);
           return this.productService.getCatalog(query).pipe(
-            catchError((error: unknown) => {
-              this.catalogError.set(
-                error instanceof Error ? error.message : 'Não foi possível carregar o catálogo.',
-              );
+            catchError(() => {
+              this.pageError.set(CATALOG_ERROR);
               return of(null);
             }),
           );
         }),
       ).subscribe((response) => {
-        this.apiCatalog.set(response?.localFallback ? null : response);
-        this.catalogLoading.set(false);
+        this.apiCatalog.set(response);
+        this.pageLoading.set(false);
         if (response) this.currentPage.set(response.pagination.page);
       });
       this.destroyRef.onDestroy(() => requestSubscription.unsubscribe());
 
       effect(() => {
+        // O filtro de ofertas usa o flashOffer da lista completa retornada pela API.
+        if (this.offersOnly() || this.productService.catalogLoading() || this.productService.catalogError()) {
+          this.catalogRequests.next(null);
+          return;
+        }
         const page = this.currentPage();
         this.catalogRequests.next({
           category: this.selectedCategory(),

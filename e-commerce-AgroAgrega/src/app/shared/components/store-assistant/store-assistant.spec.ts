@@ -1,3 +1,7 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ProductService } from '@core/services/product/product.service';
+import { assistantProducts } from './assistant-products.fixture';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
@@ -20,10 +24,16 @@ describe('StoreAssistant', () => {
     localStorage.clear();
     await TestBed.configureTestingModule({
       imports: [StoreAssistant],
-      providers: [provideRouter([])],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
     fixture = TestBed.createComponent(StoreAssistant);
     component = fixture.componentInstance;
+    const items = assistantProducts.map(p => ({
+      ...p, priceCents: Math.round(p.price * 100),
+      flashOffer: p.flashOffer ? { discountPercent: p.flashOfferDiscount, endsAt: '2030-01-01T12:00:00Z' } : null,
+    }));
+    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products'))
+      .flush({ success: true, data: { items, total: items.length, page: 1, limit: 100 } });
     cart = TestBed.inject(Cart);
     fixture.detectChanges();
     vi.useFakeTimers();
@@ -106,6 +116,19 @@ describe('StoreAssistant', () => {
     await component.submitPrompt('Ver ofertas de hoje');
     vi.advanceTimersByTime(4000);
     expect(component.messages().at(-1)?.products?.length).toBeGreaterThan(0);
+  });
+
+  it('reports an unavailable catalog without suggesting or adding products', () => {
+    TestBed.inject(ProductService).loadProducts();
+    TestBed.inject(HttpTestingController).expectOne(req => req.url.endsWith('/products'))
+      .error(new ProgressEvent('error'));
+    for (const message of ['Ver ofertas de hoje', 'Buscar irrigação', 'Adicionar 2 roçadeiras']) {
+      component.submitPrompt(message);
+      vi.advanceTimersByTime(4000);
+      expect(component.messages().at(-1)?.text).toContain('Não foi possível carregar os produtos');
+      expect(component.messages().at(-1)?.products).toBeUndefined();
+    }
+    expect(cart.isEmpty()).toBe(true);
   });
 
   it('adds, updates and removes the actual cart item', async () => {
@@ -403,7 +426,7 @@ describe('StoreAssistant', () => {
     });
 
     it('usa o produto aberto na página quando não há uma busca anterior', () => {
-      vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue('/products/1dsoifjasdf-1234-5678-90ab-cdefghijklmn');
+      vi.spyOn(TestBed.inject(Router), 'url', 'get').mockReturnValue('/products/station');
       const reply = ask('Quanto fica no Pix?');
       expect(reply.products?.[0].title).toContain('Estação Meteorológica');
       expect(reply.text).toContain('10x');

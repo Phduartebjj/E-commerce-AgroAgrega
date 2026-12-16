@@ -2,15 +2,27 @@ import { Component, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { catchError, of } from 'rxjs';
-import { ProductService } from '@core/services/product/product.service';
-import { OrderService } from '@core/services/order/order.service';
+import { catchError, finalize, of } from 'rxjs';
+import { CATALOG_ERROR, ProductService } from '@core/services/product/product.service';
 import { ProductCategory, ProductModel } from '@models/product';
-import { OrderStatus as StoreOrderStatus } from '@models/order';
 import { AuthAdminService } from '@core/services/auth/auth-admin.service';
+import { Auth } from '@core/services/auth/auth.service';
+import {
+  AdminOrdersApiService,
+  type AdminOrderApiRecord,
+  type AdminOrderStatusApi,
+} from '@core/services/order/admin-orders-api.service';
 
 export type AdminTab = 'dashboard' | 'products' | 'orders' | 'clients' | 'settings';
 export type OrderStatus = 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
+
+const API_STATUS_BY_UI: Record<OrderStatus, AdminOrderStatusApi> = {
+  pending: 'PENDING',
+  processing: 'CONFIRMED',
+  shipped: 'SHIPPED',
+  delivered: 'DELIVERED',
+  cancelled: 'CANCELLED',
+};
 
 export interface AdminOrder {
   id: string;
@@ -44,6 +56,15 @@ export class AdminComponent implements OnInit {
   clients = signal<AdminClient[]>([]);
   searchTerm = signal<string>('');
   selectedStatus = signal<'all' | OrderStatus>('all');
+  ordersLoading = signal(false);
+  ordersError = signal('');
+  ordersSavingId = signal<string | null>(null);
+  ordersTotal = signal(0);
+  ordersPage = signal(1);
+  readonly ordersPageSize = 20;
+  ordersPageCount = computed(() =>
+    Math.max(1, Math.ceil(this.ordersTotal() / this.ordersPageSize)),
+  );
 
   productName = signal<string>('');
   productPrice = signal<number>(0);
@@ -59,7 +80,7 @@ export class AdminComponent implements OnInit {
   storeEmail = signal<string>('contato@agroagrega.com.br');
   storePhone = signal<string>('(11) 99999-9999');
   storeCity = signal<string>('São Paulo, SP');
-  
+
   showProfileModal = signal<boolean>(false);
   editStoreName = signal<string>('');
   editStoreEmail = signal<string>('');
@@ -72,30 +93,23 @@ export class AdminComponent implements OnInit {
   confirmPassword = signal<string>('');
 
   filteredOrders = computed(() => {
-    const orders = this.orders();
-    const status = this.selectedStatus();
     const term = this.searchTerm().toLowerCase();
+    const orders = this.orders();
 
-    let filtered = orders;
-    if (status !== 'all') {
-      filtered = filtered.filter(o => o.status === status);
-    }
-    if (term) {
-      filtered = filtered.filter(o => 
-        o.id.toLowerCase().includes(term) || 
-        o.customerName.toLowerCase().includes(term)
-      );
-    }
-    return filtered.sort((a, b) => b.date.getTime() - a.date.getTime());
+    if (!term) return orders;
+
+    return orders.filter(
+      (order) =>
+        order.id.toLowerCase().includes(term) || order.customerName.toLowerCase().includes(term),
+    );
   });
 
   filteredClients = computed(() => {
     const clients = this.clients();
     const term = this.searchTerm().toLowerCase();
     if (!term) return clients;
-    return clients.filter(c => 
-      c.name.toLowerCase().includes(term) || 
-      c.email.toLowerCase().includes(term)
+    return clients.filter(
+      (c) => c.name.toLowerCase().includes(term) || c.email.toLowerCase().includes(term),
     );
   });
 
@@ -106,9 +120,9 @@ export class AdminComponent implements OnInit {
     const totalRevenue = orders.reduce((sum, o) => sum + o.total, 0);
     const avgOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
     const totalClients = this.clients().length;
-    
+
     return {
-      totalOrders,
+      totalOrders: this.ordersTotal(),
       totalRevenue,
       avgOrderValue,
       totalClients,
@@ -128,66 +142,120 @@ export class AdminComponent implements OnInit {
     public productService: ProductService,
     private authAdminService: AuthAdminService,
     private router: Router,
-    private orderService: OrderService,
+    private readonly adminOrdersApi: AdminOrdersApiService,
+    private readonly auth: Auth,
   ) {}
 
   readonly notificationPreferences = signal({ orders: true, promotions: true });
 
   setNotificationPreference(key: 'orders' | 'promotions', enabled: boolean): void {
     this.notificationPreferences.update((preferences) => ({ ...preferences, [key]: enabled }));
-    localStorage.setItem('agroagrega-admin-notifications', JSON.stringify(this.notificationPreferences()));
+    localStorage.setItem(
+      'agroagrega-admin-notifications',
+      JSON.stringify(this.notificationPreferences()),
+    );
   }
 
   ngOnInit(): void {
-    this.syncOrdersFromService();
+    this.loadAdminOrders();
     this.clients.set(this.getMockClients());
     try {
-      const preferences = JSON.parse(localStorage.getItem('agroagrega-admin-notifications') ?? 'null');
-      if (typeof preferences?.orders === 'boolean' && typeof preferences?.promotions === 'boolean') {
+      const preferences = JSON.parse(
+        localStorage.getItem('agroagrega-admin-notifications') ?? 'null',
+      );
+      if (
+        typeof preferences?.orders === 'boolean' &&
+        typeof preferences?.promotions === 'boolean'
+      ) {
         this.notificationPreferences.set(preferences);
       }
       const profile = JSON.parse(localStorage.getItem('agroagrega-admin-profile') ?? 'null');
       if (profile) {
-        this.storeName.set(profile.name); this.storeEmail.set(profile.email);
-        this.storePhone.set(profile.phone); this.storeCity.set(profile.city);
+        this.storeName.set(profile.name);
+        this.storeEmail.set(profile.email);
+        this.storePhone.set(profile.phone);
+        this.storeCity.set(profile.city);
       }
-      const saved = JSON.parse(localStorage.getItem('agroagrega-admin-orders') ?? 'null');
-      if (Array.isArray(saved) && !this.orderService.getOrders()().length) {
-        this.orders.set(saved.map((order) => ({ ...order, date: new Date(order.date) })));
-      }
-    } catch { /* The initial demo data remains available. */ }
+    } catch {
+      /* The initial demo data remains available. */
+    }
   }
 
-  private syncOrdersFromService(): void {
-    const serviceOrders = this.orderService.getOrders()();
+  loadAdminOrders(): void {
+    this.ordersLoading.set(true);
+    this.ordersError.set('');
 
-    if (!serviceOrders.length) {
-      this.orders.set(this.getMockOrders());
-      return;
-    }
+    const selectedStatus = this.selectedStatus();
+    const query = {
+      page: this.ordersPage(),
+      limit: this.ordersPageSize,
+      ...(selectedStatus === 'all' ? {} : { status: API_STATUS_BY_UI[selectedStatus] }),
+    };
 
-    this.orders.set(
-      serviceOrders.map((order) => ({
-        id: order.id,
-        customerName: order.customerName || `Cliente ${order.userId.slice(0, 8)}`,
-        date: new Date(order.createdAt),
-        total: order.total,
-        status: this.mapOrderStatus(order.status),
-        itemsCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
-      }))
+    this.adminOrdersApi
+      .listOrders(query)
+      .pipe(finalize(() => this.ordersLoading.set(false)))
+      .subscribe({
+        next: (response) => {
+          this.orders.set(response.items.map((order) => this.toAdminOrder(order)));
+          this.ordersTotal.set(response.total);
+        },
+        error: (error: unknown) => {
+          this.ordersError.set(this.apiErrorMessage(error));
+        },
+      });
+  }
+
+  private toAdminOrder(order: AdminOrderApiRecord): AdminOrder {
+    const statusMap: Record<AdminOrderStatusApi, OrderStatus> = {
+      PENDING: 'pending',
+      CONFIRMED: 'processing',
+      SHIPPED: 'shipped',
+      DELIVERED: 'delivered',
+      CANCELLED: 'cancelled',
+    };
+
+    return {
+      id: order._id,
+      customerName: order.shippingAddress?.fullName || 'Cliente',
+      date: new Date(order.createdAt),
+      total: order.totalCents / 100,
+      status: statusMap[order.status],
+      itemsCount: order.items.reduce((sum, item) => sum + item.quantity, 0),
+    };
+  }
+
+  private apiErrorMessage(error: unknown): string {
+    const response = error as {
+      error?: { error?: { message?: string }; message?: string };
+    };
+
+    return (
+      response.error?.error?.message ??
+      response.error?.message ??
+      'Não foi possível carregar ou atualizar os pedidos.'
     );
   }
 
-  private mapOrderStatus(status: string): OrderStatus {
-    const map: Record<string, OrderStatus> = {
-      Pendente: 'pending',
-      Confirmado: 'processing',
-      'À caminho': 'shipped',
-      Entregue: 'delivered',
-      Cancelado: 'cancelled',
+  changeOrdersPage(offset: number): void {
+    const nextPage = this.ordersPage() + offset;
+
+    if (nextPage < 1 || nextPage > this.ordersPageCount()) return;
+
+    this.ordersPage.set(nextPage);
+    this.loadAdminOrders();
+  }
+
+  availableStatuses(order: AdminOrder): OrderStatus[] {
+    const allowed: Record<OrderStatus, OrderStatus[]> = {
+      pending: ['pending', 'processing', 'cancelled'],
+      processing: ['processing', 'shipped', 'cancelled'],
+      shipped: ['shipped', 'delivered'],
+      delivered: ['delivered'],
+      cancelled: ['cancelled'],
     };
 
-    return map[status] ?? 'pending';
+    return allowed[order.status];
   }
 
   selectTab(tab: AdminTab): void {
@@ -196,6 +264,10 @@ export class AdminComponent implements OnInit {
     this.selectedStatus.set('all');
     if (tab === 'products') {
       this.loadAdminProducts();
+    }
+    if (tab === 'orders' || tab === 'dashboard') {
+      this.ordersPage.set(1);
+      this.loadAdminOrders();
     }
   }
 
@@ -207,17 +279,18 @@ export class AdminComponent implements OnInit {
         this.adminProducts.set(products);
         this.productApiLoading.set(false);
       },
-      error: (error: unknown) => {
+      error: () => {
+        this.adminProducts.set([]);
         this.productApiLoading.set(false);
-        this.productApiError.set(
-          error instanceof Error ? error.message : 'Erro ao carregar produtos.',
-        );
+        this.productApiError.set(CATALOG_ERROR);
       },
     });
   }
 
   onStatusFilterChange(status: 'all' | OrderStatus): void {
     this.selectedStatus.set(status);
+    this.ordersPage.set(1);
+    this.loadAdminOrders();
   }
 
   onSearchChange(term: string): void {
@@ -225,11 +298,20 @@ export class AdminComponent implements OnInit {
   }
 
   updateOrderStatus(order: AdminOrder, newStatus: OrderStatus): void {
-    this.orders.update((orders) => orders.map((entry) => entry.id === order.id ? { ...entry, status: newStatus } : entry));
-    const statuses = { pending: StoreOrderStatus.Pending, processing: StoreOrderStatus.Confirmed,
-      shipped: StoreOrderStatus.Shipped, delivered: StoreOrderStatus.Delivered, cancelled: StoreOrderStatus.Cancelled };
-    this.orderService.updateOrderStatus(order.id, statuses[newStatus]);
-    localStorage.setItem('agroagrega-admin-orders', JSON.stringify(this.orders()));
+    if (order.status === newStatus || this.ordersSavingId()) return;
+
+    this.ordersError.set('');
+    this.ordersSavingId.set(order.id);
+
+    this.adminOrdersApi
+      .updateStatus(order.id, API_STATUS_BY_UI[newStatus])
+      .pipe(finalize(() => this.ordersSavingId.set(null)))
+      .subscribe({
+        next: () => this.loadAdminOrders(),
+        error: (error: unknown) => {
+          this.ordersError.set(this.apiErrorMessage(error));
+        },
+      });
   }
 
   statusBadgeClass(status: OrderStatus): string {
@@ -272,7 +354,6 @@ export class AdminComponent implements OnInit {
   }
 
   editProduct(product: ProductModel): void {
-    product = this.productService.getBaseProductById(product.id) ?? product;
     this.editingProductId.set(product.id);
     this.productName.set(product.title);
     this.productPrice.set(product.price);
@@ -337,9 +418,7 @@ export class AdminComponent implements OnInit {
           this.productApiLoading.set(false);
           if (result) {
             if (this.editingProductId() === productId) this.clearProductForm();
-            this.adminProducts.update((products) =>
-              products.filter((p) => p.id !== productId),
-            );
+            this.adminProducts.update((products) => products.filter((p) => p.id !== productId));
           }
         });
     }
@@ -374,7 +453,15 @@ export class AdminComponent implements OnInit {
     this.storeEmail.set(this.editStoreEmail());
     this.storePhone.set(this.editStorePhone());
     this.storeCity.set(this.editStoreCity());
-    localStorage.setItem('agroagrega-admin-profile', JSON.stringify({ name: this.storeName(), email: this.storeEmail(), phone: this.storePhone(), city: this.storeCity() }));
+    localStorage.setItem(
+      'agroagrega-admin-profile',
+      JSON.stringify({
+        name: this.storeName(),
+        email: this.storeEmail(),
+        phone: this.storePhone(),
+        city: this.storeCity(),
+      }),
+    );
     this.showProfileModal.set(false);
     alert('✅ Perfil atualizado com sucesso!');
   }
@@ -411,7 +498,9 @@ export class AdminComponent implements OnInit {
     }
 
     if (!this.authAdminService.changePassword(senhaAtual, novaSenha)) {
-      alert('Senha atual incorreta. Entre novamente como administrador e tente outra vez.');
+      alert(
+        'A alteração de senha pelo painel ainda não está integrada à API. Use a recuperação de senha da conta administrativa.',
+      );
       return;
     }
 
@@ -431,6 +520,7 @@ export class AdminComponent implements OnInit {
   }
 
   logout(): void {
+    this.auth.logout();
     this.authAdminService.isLoggedIn = false;
     this.router.navigate(['/admin/login']);
   }
@@ -489,7 +579,7 @@ export class AdminComponent implements OnInit {
         phone: '(11) 98765-4321',
         joinDate: new Date('2026-06-15'),
         totalOrders: 5,
-        totalSpent: 1245.50,
+        totalSpent: 1245.5,
       },
       {
         id: 'CLI-002',
@@ -507,7 +597,7 @@ export class AdminComponent implements OnInit {
         phone: '(31) 97654-3210',
         joinDate: new Date('2026-05-20'),
         totalOrders: 8,
-        totalSpent: 2150.00,
+        totalSpent: 2150.0,
       },
     ];
   }

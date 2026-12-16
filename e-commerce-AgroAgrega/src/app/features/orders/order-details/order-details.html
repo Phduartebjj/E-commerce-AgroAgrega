@@ -1,3 +1,11 @@
+@if (loading()) {
+  <p role="status">Carregando pedido...</p>
+}
+
+@if (error()) {
+  <p role="alert">{{ error() }}</p>
+}
+
 @if (order(); as currentOrder) {
   <main class="order-details-page">
     <nav class="breadcrumb" aria-label="Navegação estrutural">
@@ -112,16 +120,30 @@
             ▤ &nbsp; Nota fiscal
           </button>
         }
-        <button type="button" (click)="cancelOrder(currentOrder.id)" class="outline-button cancel">
-          @if (currentOrder.status === 'Cancelado') {
+
+        <button
+          type="button"
+          (click)="cancelOrder(currentOrder.id)"
+          class="outline-button cancel"
+          [disabled]="!canCancel() || cancelling()"
+        >
+          @if (cancelling()) {
+            Cancelando...
+          } @else if (currentOrder.status === 'Cancelado') {
             Pedido cancelado
+          } @else if (!canCancel()) {
+            Cancelamento indisponível
           } @else {
             ✕ &nbsp; Cancelar pedido
           }
         </button>
+
+        @if (actionError()) {
+          <p role="alert">{{ actionError() }}</p>
+        }
       </aside>
     </div>
   </main>
-} @else {
+} @else if (!loading() && !error()) {
   <h1>Pedido não encontrado</h1>
 }

@@ -18,6 +18,19 @@ function makeProduct(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ProductSchema', () => {
+  it('declara os índices necessários para o catálogo', () => {
+    const indexes = ProductSchema.indexes().map(([key]) => JSON.stringify(key));
+
+    expect(indexes).toContain(
+      JSON.stringify({ title: 'text', description: 'text' }),
+    );
+    expect(indexes).toContain(
+      JSON.stringify({ active: 1, category: 1, priceCents: 1 }),
+    );
+    expect(indexes).toContain(JSON.stringify({ active: 1, brand: 1 }));
+    expect(indexes).toContain(JSON.stringify({ sellerId: 1 }));
+  });
+
   it('aceita um produto válido', () => {
     expect(makeProduct().validateSync()).toBeUndefined();
   });
