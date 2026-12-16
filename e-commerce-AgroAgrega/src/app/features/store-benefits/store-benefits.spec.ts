@@ -2,6 +2,8 @@ import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { vi } from 'vitest';
+import { of } from 'rxjs';
+import { provideHttpClient } from '@angular/common/http';
 
 import { Auth } from '@core/services/auth/auth.service';
 import { Cart } from '@core/services/cart/cart.service';
@@ -20,15 +22,21 @@ describe('StoreBenefitsComponent', () => {
     applyCoupon = vi.fn((code: string) => {
       const coupon = component.coupons.find((item) => item.code === code) ?? null;
       appliedCoupon.set(coupon);
+      return of({
+        code: coupon?.campaignCode ?? code.split('-')[0],
+        discountPercent: coupon?.discountPercentage ?? 10,
+        discountCents: 1000,
+      });
     });
 
     await TestBed.configureTestingModule({
       imports: [StoreBenefitsComponent],
       providers: [
         provideRouter([]),
+        provideHttpClient(),
         {
           provide: Cart,
-          useValue: { coupon: appliedCoupon, applyCoupon },
+          useValue: { coupon: appliedCoupon, validateAndApplyCoupon: applyCoupon },
         },
         {
           provide: Auth,

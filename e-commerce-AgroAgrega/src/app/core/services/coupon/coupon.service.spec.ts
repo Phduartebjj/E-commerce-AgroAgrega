@@ -1,16 +1,23 @@
 import { PLATFORM_ID, TransferState, makeStateKey } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { environment } from '../../../../environments/environment';
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
-import { CouponService } from './coupon.service';
+import { CouponService, type CouponValidationResult } from './coupon.service';
 
 describe('CouponService', () => {
+  let http: HttpTestingController | undefined;
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-14T02:59:58Z'));
-    TestBed.configureTestingModule({});
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
   });
 
   afterEach(() => {
+    http?.verify();
     TestBed.resetTestingModule();
     vi.useRealTimers();
   });
@@ -28,13 +35,33 @@ describe('CouponService', () => {
     expect(service.coupons().every((coupon) => !previousCodes.includes(coupon.code))).toBe(true);
   });
 
-  it('rechecks validity immediately when a suspended page tries to apply a coupon', () => {
+  it('validates coupon codes through the backend API', () => {
     const service = TestBed.inject(CouponService);
-    const oldCode = service.coupons()[1].code;
-    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
-    expect(service.find(oldCode)).toBeNull();
-    expect(service.day()).toBe('2026-10-15');
-    expect(service.find('BEMVINDO10-20261015')?.discountPercentage).toBe(10);
+    http = TestBed.inject(HttpTestingController);
+    let result: CouponValidationResult | undefined;
+
+    service.validate('BEMVINDO10-20261015').subscribe((data) => {
+      result = data;
+    });
+
+    const request = http!.expectOne(`${environment.apiUrl}/coupons/validate`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ code: 'BEMVINDO10-20261015' });
+
+    request.flush({
+      success: true,
+      data: {
+        code: 'BEMVINDO10',
+        discountPercent: 10,
+        discountCents: 2500,
+      },
+    });
+
+    expect(result).toEqual({
+      code: 'BEMVINDO10',
+      discountPercent: 10,
+      discountCents: 2500,
+    });
   });
 
   it('starts with the server date for hydration, then refreshes stale prerendered coupons', () => {
@@ -58,7 +85,14 @@ describe('CouponService', () => {
   });
 
   it('does not schedule timers during server rendering', () => {
-    TestBed.overrideProvider(PLATFORM_ID, { useValue: 'server' });
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: PLATFORM_ID, useValue: 'server' },
+        provideHttpClient(),
+        provideHttpClientTesting(),
+      ],
+    });
     const service = TestBed.inject(CouponService);
     service.refresh();
     expect(service.coupons()).toHaveLength(12);

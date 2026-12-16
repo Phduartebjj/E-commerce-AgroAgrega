@@ -1,4 +1,11 @@
 import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { of, Subject, throwError } from 'rxjs';
+import { Auth } from '../auth/auth.service';
+import { TokenAuth } from '../auth/token.service';
+import { CartApi } from './cart-api.service';
+import { CouponService } from '../coupon/coupon.service';
+import { couponDateKey } from '../../data/coupons';
 import { Cart } from './cart.service';
 import { ProductModel } from '../../../models/product';
 import { vi } from 'vitest';
@@ -8,7 +15,56 @@ describe('Cart', () => {
   let service: Cart;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({});
+    sessionStorage.clear();
+    const catalogDate = signal(new Date());
+
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: Auth,
+          useValue: {
+            currentUserId: signal<string | null>(null),
+            ensureSession: () => of(true),
+          },
+        },
+        { provide: TokenAuth, useValue: { getAccessToken: () => 'test-access-token' } },
+        {
+          provide: CartApi,
+          useValue: {
+            load: () => of([]),
+            save: (items: unknown[]) => of(items),
+          },
+        },
+        {
+          provide: CouponService,
+          useValue: {
+            day: () => couponDateKey(catalogDate()),
+            refresh: () => catalogDate.set(new Date()),
+            validate: (input: string) => {
+              const normalized = input.trim().toUpperCase();
+              const match = normalized.match(/^([A-Z0-9]+)(?:-(\d{8}))?$/);
+              const discounts: Record<string, number> = {
+                BEMVINDO10: 10,
+                COLHEITA15: 15,
+              };
+              const discount = match ? discounts[match[1]] : undefined;
+              const today = couponDateKey(new Date()).replace(/-/g, '');
+
+              if (!match || !discount || (match[2] && match[2] !== today)) {
+                return throwError(() => new Error('Cupom inválido.'));
+              }
+
+              return of({
+                code: match[1],
+                discountPercent: discount,
+                discountCents: 0,
+              });
+            },
+          },
+        },
+      ],
+    });
+
     service = TestBed.inject(Cart);
   });
 
@@ -142,6 +198,57 @@ describe('Cart', () => {
     expect(service.total()).toBe(9);
   });
 
+  it('revalida o cupom quando o carrinho muda durante a validação', () => {
+    service.addCartItem(product1);
+
+    const validationResult = {
+      code: 'BEMVINDO10',
+      discountPercent: 10,
+      discountCents: 100,
+    };
+    const firstValidation = new Subject<typeof validationResult>();
+    const secondValidation = new Subject<typeof validationResult>();
+
+    const saveSpy = vi
+      .spyOn(TestBed.inject(CartApi), 'save')
+      .mockImplementation((items) => of(items));
+
+    const validateSpy = vi
+      .spyOn(TestBed.inject(CouponService), 'validate')
+      .mockReturnValueOnce(firstValidation)
+      .mockReturnValueOnce(secondValidation);
+
+    let completed = false;
+
+    service.validateAndApplyCoupon('BEMVINDO10').subscribe({
+      complete: () => {
+        completed = true;
+      },
+    });
+
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(validateSpy).toHaveBeenCalledTimes(1);
+
+    service.addCartItem(product2);
+
+    firstValidation.next(validationResult);
+    firstValidation.complete();
+
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+    expect(validateSpy).toHaveBeenCalledTimes(2);
+    expect(service.coupon()).toBeNull();
+
+    secondValidation.next({ ...validationResult, discountCents: 300 });
+    secondValidation.complete();
+
+    expect(service.coupon()).toEqual({
+      code: 'BEMVINDO10',
+      discountPercentage: 10,
+    });
+    expect(service.getCartItems()()).toHaveLength(2);
+    expect(completed).toBe(true);
+  });
+
   it('Deve remover o cupom de desconto', () => {
     const couponCode = 'BEMVINDO10';
     service.addCartItem(product1);
@@ -152,15 +259,17 @@ describe('Cart', () => {
     expect(service.total()).toBe(10);
   });
 
-  it('expires the daily discount and updates all cart totals at midnight', () => {
+  it('expires the daily discount when the catalog date refreshes', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date('2026-10-14T02:59:58Z'));
+      service.refreshCouponValidity();
       service.addCartItem(product1);
       service.applyCoupon('COLHEITA15-20261013');
       expect(service.total()).toBe(8.5);
       expect(service.selectedTotal()).toBe(8.5);
       vi.advanceTimersByTime(2100);
+      service.refreshCouponValidity();
       expect(service.coupon()).toBeNull();
       expect(service.couponExpired()).toBe(true);
       expect(service.discountValue()).toBe(0);

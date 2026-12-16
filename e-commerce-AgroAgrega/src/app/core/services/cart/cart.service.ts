@@ -11,12 +11,30 @@ import {
 import { CartItemModel } from '../../../models/cartItem';
 import { isPlatformBrowser } from '@angular/common';
 import { ProductModel } from '../../../models/product';
-import { CouponService } from '../coupon/coupon.service';
+import { CouponService, type CouponValidationResult } from '../coupon/coupon.service';
 import { CouponModel } from '@models/coupon';
-import { Subject, EMPTY, map, catchError, concatMap } from 'rxjs';
+import {
+  Subject,
+  EMPTY,
+  map,
+  catchError,
+  concatMap,
+  Observable,
+  Subscriber,
+  switchMap,
+  tap,
+  throwError,
+  of,
+  ReplaySubject,
+} from 'rxjs';
 import { TokenAuth } from '../auth/token.service';
 import { CartApi } from './cart-api.service';
 import { Auth } from '../auth/auth.service';
+
+interface CartWrite {
+  items: CartItemModel[];
+  response?: Subscriber<CartItemModel[]>;
+}
 @Injectable({
   providedIn: 'root',
 })
@@ -37,9 +55,12 @@ export class Cart {
   private readonly token = inject(TokenAuth);
   private readonly injector = inject(Injector);
   readonly syncFailed = signal(false);
-  private writes?: Subject<CartItemModel[]>;
+  readonly couponValidationError = signal<unknown | null>(null);
+  private writes?: Subject<CartWrite>;
   private received?: CartItemModel[];
   private loading = false;
+  private loadReady?: ReplaySubject<void>;
+  private initialLoadFailed = false;
 
   getCartItems() {
     return this.cartItems.asReadonly();
@@ -146,7 +167,7 @@ export class Cart {
     if (!key) {
       return [];
     }
-    const cartItems = localStorage.getItem(key);
+    const cartItems = sessionStorage.getItem(key);
     if (!cartItems) {
       return [];
     }
@@ -176,14 +197,14 @@ export class Cart {
       return;
     }
 
-    const guestCart = localStorage.getItem(this.guestCartKey);
+    const guestCart = sessionStorage.getItem(this.guestCartKey);
 
     if (!guestCart) {
       return;
     }
 
     const userCartKey = `${this.keyStorage}-${userId}`;
-    const existingUserCart = localStorage.getItem(userCartKey);
+    const existingUserCart = sessionStorage.getItem(userCartKey);
 
     try {
       const guestItems = JSON.parse(guestCart) as CartItemModel[];
@@ -202,16 +223,100 @@ export class Cart {
         }
       }
 
-      localStorage.setItem(userCartKey, JSON.stringify(mergedItems));
+      sessionStorage.setItem(userCartKey, JSON.stringify(mergedItems));
 
-      localStorage.removeItem(this.guestCartKey);
+      sessionStorage.removeItem(this.guestCartKey);
     } catch (error) {
       console.error('Erro ao migrar carrinho:', error);
     }
   }
 
+  validateAndApplyCoupon(couponCode: string): Observable<CouponValidationResult> {
+    this.couponValidationError.set(null);
+
+    return this.auth.ensureSession().pipe(
+      switchMap((authenticated) => {
+        if (!authenticated || !this.token.getAccessToken()) {
+          return throwError(() => new Error('Entre na sua conta para validar um cupom.'));
+        }
+
+        return this.validateCouponAgainstCurrentCart(couponCode);
+
+      }),
+    );
+  }
+
+  // Mantém compatibilidade com consumidores existentes, incluindo o Tourino.
+  // A aplicação efetiva continua sendo confirmada exclusivamente pela API.
   applyCoupon(couponCode: string): void {
-    this.appliedCoupon.set(this.couponCatalog.find(couponCode));
+    this.validateAndApplyCoupon(couponCode).subscribe({
+      error: (error: unknown) => this.couponValidationError.set(error),
+    });
+  }
+
+  private synchronizeCurrentCart(): Observable<CartItemModel[]> {
+    if (this.loading) {
+      const ready = this.loadReady;
+      if (!ready) {
+        return throwError(() => new Error('O carregamento inicial do carrinho ainda não foi iniciado.'));
+      }
+      return ready.pipe(
+        switchMap(() => this.synchronizeCurrentCart()),
+      );
+    }
+
+    if (this.initialLoadFailed) {
+      return throwError(
+        () => new Error('Não foi possível carregar seu carrinho. Tente novamente antes de validar o cupom.'),
+      );
+    }
+
+    const items = this.cartItems();
+    const queue = this.writes;
+    const save = queue
+      ? new Observable<CartItemModel[]>((subscriber) => {
+          queue.next({ items, response: subscriber });
+        })
+      : this.injector.get(CartApi).save(items).pipe(
+          tap((saved) => {
+            if (this.cartItems() === items) this.acceptServerCart(saved);
+          }),
+        );
+
+    return save.pipe(
+      switchMap((saved) =>
+        this.cartItems() === saved ? of(saved) : this.synchronizeCurrentCart(),
+      ),
+    );
+  }
+
+  private validateCouponAgainstCurrentCart(
+    couponCode: string,
+  ): Observable<CouponValidationResult> {
+    return this.synchronizeCurrentCart().pipe(
+      switchMap((syncedItems) =>
+        this.couponCatalog.validate(couponCode).pipe(
+          switchMap((result) =>
+            this.cartItems() === syncedItems
+              ? of(result)
+              : this.validateCouponAgainstCurrentCart(couponCode),
+          ),
+        ),
+      ),
+      tap((result) => {
+        const normalizedCode = couponCode.trim().toUpperCase();
+        const isDailyCode = /-\d{8}$/.test(normalizedCode);
+
+        this.appliedCoupon.set({
+          code: isDailyCode ? normalizedCode : result.code,
+          discountPercentage: result.discountPercent,
+          ...(isDailyCode
+            ? { campaignCode: result.code, validOn: this.couponCatalog.day() }
+            : {}),
+        });
+        this.couponValidationError.set(null);
+      }),
+    );
   }
 
   refreshCouponValidity(): void {
@@ -226,6 +331,7 @@ export class Cart {
 
   removeCoupon(): void {
     this.appliedCoupon.set(null);
+    this.couponValidationError.set(null);
   }
   addCartItem(product: ProductModel, quantity: number = 1): void {
     if (!Number.isSafeInteger(quantity) || quantity < 1) return;
@@ -328,6 +434,7 @@ export class Cart {
       const userId = this.auth.currentUserId();
       if (!this.isBrowser()) return;
 
+      this.initialLoadFailed = false;
       this.selectedProductIds.set(null);
       this.appliedCoupon.set(null);
       this.syncFailed.set(false);
@@ -340,23 +447,27 @@ export class Cart {
       const api = this.injector.get(CartApi);
       const guest = this.getStorageCart(this.guestCartKey);
       this.cartItems.set([]);
+      const loadReady = (this.loadReady = new ReplaySubject<void>(1));
       this.loading = true;
-      const writes = (this.writes = new Subject<CartItemModel[]>());
+      const writes = (this.writes = new Subject<CartWrite>());
       const saving = writes
         .pipe(
-          concatMap((items) =>
+          concatMap(({ items, response }) =>
             api.save(items).pipe(
-              catchError(() => {
+              catchError((error: unknown) => {
                 this.syncFailed.set(true);
+                response?.error(error);
                 return EMPTY;
               }),
               // Ignore responses superseded by a more recent edit.
-              map((saved) => ({ items, saved })),
+              map((saved) => ({ items, saved, response })),
             ),
           ),
         )
-        .subscribe(({ items, saved }) => {
+        .subscribe(({ items, saved, response }) => {
           if (this.cartItems() === items) this.acceptServerCart(saved);
+          response?.next(saved);
+          response?.complete();
         });
 
       let mergeFailed = false;
@@ -372,19 +483,28 @@ export class Cart {
         )
         .subscribe({
           next: (items) => {
-            if (guest.length && !mergeFailed) localStorage.removeItem(this.guestCartKey);
+            if (guest.length && !mergeFailed) sessionStorage.removeItem(this.guestCartKey);
             const addedWhileLoading = untracked(this.cartItems);
             this.loading = false;
             this.acceptServerCart(items);
             this.syncFailed.set(mergeFailed);
             for (const item of addedWhileLoading) this.addCartItem(item.product, item.quantity);
+            loadReady.next();
+            loadReady.complete();
           },
           // Never replace a remote cart if its initial state is unknown.
-          error: () => this.syncFailed.set(true),
+          error: (error: unknown) => {
+            this.loading = false;
+            this.initialLoadFailed = true;
+            this.syncFailed.set(true);
+            loadReady.error(error);
+          },
         });
       onCleanup(() => {
         loading.unsubscribe();
         saving.unsubscribe();
+        loadReady.error(new Error('O carregamento do carrinho foi cancelado pela alteração da sessão.'));
+        if (this.loadReady === loadReady) this.loadReady = undefined;
         this.writes = undefined;
         this.received = undefined;
         this.loading = false;
@@ -394,12 +514,12 @@ export class Cart {
     effect(() => {
       const items = this.cartItems();
       const key = this.getStorageKey();
-      if (!this.isBrowser() || !key || this.loading) return;
+      if (!this.isBrowser() || !key || this.loading || this.initialLoadFailed) return;
 
       if (this.writes) {
-        if (items !== this.received) this.writes.next(items);
+        if (items !== this.received) this.writes.next({ items });
       } else {
-        localStorage.setItem(key, JSON.stringify(items));
+        sessionStorage.setItem(key, JSON.stringify(items));
       }
     });
   }

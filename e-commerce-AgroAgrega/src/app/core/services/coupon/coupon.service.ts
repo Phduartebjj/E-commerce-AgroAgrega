@@ -1,4 +1,6 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import {
   afterNextRender,
   computed,
@@ -12,14 +14,49 @@ import {
   TransferState,
 } from '@angular/core';
 import {
+  COUPONS,
   COUPON_TIME_ZONE,
   couponDateKey,
   dailyCoupons,
-  findAvailableCoupon,
 } from '@core/data/coupons';
 import { CouponModel } from '@models/coupon';
+import { map } from 'rxjs';
+import type { ApiSuccessResponse } from '../../models/api-response.model';
+import { environment } from '../../../../environments/environment';
 
 const COUPON_DATE_STATE = makeStateKey<string>('coupon-catalog-date');
+
+
+export function getCouponValidationMessage(error: unknown): string {
+  if (error instanceof HttpErrorResponse) {
+    const body = error.error as { code?: unknown; message?: unknown } | null;
+
+    switch (body?.code) {
+      case 'COUPON_NOT_FOUND':
+        return 'Cupom não encontrado, inativo ou indisponível hoje.';
+      case 'COUPON_EXPIRED':
+        return 'Este cupom está fora do período de validade.';
+      case 'COUPON_MEMBERS_ONLY':
+        return 'Este cupom é exclusivo para membros Agro+.';
+    }
+
+    if (error.status === 401) {
+      return 'Sua sessão expirou. Entre novamente para validar o cupom.';
+    }
+
+    if (typeof body?.message === 'string') return body.message;
+    return 'Não foi possível validar o cupom. Tente novamente.';
+  }
+
+  if (error instanceof Error) return error.message;
+  return 'Não foi possível validar o cupom. Tente novamente.';
+}
+
+export interface CouponValidationResult {
+  code: string;
+  discountPercent: number;
+  discountCents: number;
+}
 const timeFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: COUPON_TIME_ZONE,
   hour: '2-digit',
@@ -30,6 +67,8 @@ const timeFormatter = new Intl.DateTimeFormat('en-GB', {
 
 @Injectable({ providedIn: 'root' })
 export class CouponService {
+  private readonly http = inject(HttpClient);
+  private readonly apiUrl = `${environment.apiUrl}/coupons`;
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
@@ -82,9 +121,28 @@ export class CouponService {
     if (this.browser) this.scheduleRefresh(now);
   }
 
+  // Consulta somente o catálogo visual; a API é a autoridade de validação.
   find(code: string): CouponModel | null {
     this.refresh();
-    return findAvailableCoupon(code);
+    const normalized = code.trim().toUpperCase();
+    return (
+      this.coupons().find(
+        (coupon) =>
+          coupon.code.toUpperCase() === normalized ||
+          coupon.campaignCode?.toUpperCase() === normalized,
+      ) ??
+      COUPONS.find((coupon) => coupon.code.toUpperCase() === normalized) ??
+      null
+    );
+  }
+
+  validate(code: string) {
+    return this.http
+      .post<ApiSuccessResponse<CouponValidationResult>>(
+        `${this.apiUrl}/validate`,
+        { code },
+      )
+      .pipe(map(({ data }) => data));
   }
 
   private readonly onFocus = () => this.refresh();
