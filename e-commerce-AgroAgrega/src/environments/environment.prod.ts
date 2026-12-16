@@ -1,6 +1,5 @@
 export const environment = {
   production: true,
-  // Production hosting should route /api/v1 to the backend.
-  apiUrl: '/api/v1',
-  paymentApiUrl: '/api/v1/payments',
+  apiUrl: 'https://e-commerce-agroagrega-production.up.railway.app/api/v1',
+  paymentApiUrl: 'https://e-commerce-agroagrega-production.up.railway.app/api/v1/payments',
 };
