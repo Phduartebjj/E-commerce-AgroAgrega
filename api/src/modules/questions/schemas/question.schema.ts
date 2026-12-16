@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { SchemaTypes, Types } from 'mongoose';
 
 @Schema({ _id: false })
 export class Answer {
@@ -12,10 +12,10 @@ export const AnswerSchema = SchemaFactory.createForClass(Answer);
 
 @Schema({ timestamps: true })
 export class Question {
-  @Prop({ required: true, type: Types.ObjectId, ref: 'Product' })
+  @Prop({ required: true, type: SchemaTypes.ObjectId, ref: 'Product' })
   productId: Types.ObjectId;
 
-  @Prop({ required: true, type: Types.ObjectId, ref: 'User' })
+  @Prop({ required: true, type: SchemaTypes.ObjectId, ref: 'User' })
   userId: Types.ObjectId;
 
   @Prop({ required: true, type: String, trim: true })

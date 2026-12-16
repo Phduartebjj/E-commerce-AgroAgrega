@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { SchemaTypes, Types } from 'mongoose';
 
 export const USER_ROLES = ['USER', 'ADMIN', 'SELLER'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
@@ -184,7 +184,7 @@ export class User {
   agroPlus?: AgroPlus;
 
   @Prop({
-    type: [{ type: Types.ObjectId, ref: 'Product' }],
+    type: [{ type: SchemaTypes.ObjectId, ref: 'Product' }],
     required: false,
     default: [],
   })
