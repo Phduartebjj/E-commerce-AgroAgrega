@@ -68,6 +68,14 @@
               "extractLicenses": false,
               "sourceMap": true
             },
+            "e2e": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.e2e.ts"
+                }
+              ]
+            },
             "github-pages": {
               "baseHref": "/E-commerce-AgroAgrega/",
               "outputMode": "static",
@@ -96,6 +104,9 @@
             },
             "development": {
               "buildTarget": "e-commerce-AgroAgrega:build:development"
+            },
+            "e2e": {
+              "buildTarget": "e-commerce-AgroAgrega:build:development,e2e"
             }
           },
           "defaultConfiguration": "development"

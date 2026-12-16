@@ -9,6 +9,7 @@
     "watch": "ng build --watch --configuration development",
     "start:dev": "ng serve --watch",
     "test": "ng test",
+    "test:e2e": "playwright test",
     "serve:ssr:e-commerce-AgroAgrega": "node dist/e-commerce-AgroAgrega/server/server.mjs",
     "backend": "node --env-file=backend/.env backend/src/server.mjs"
   },

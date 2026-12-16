@@ -2,33 +2,201 @@
   "info": {
     "_postman_id": "9f10b99f-c29c-4c5b-8f8a-d814808d7fe0",
     "name": "AgroAgrega API",
-    "description": "Coleção da API AgroAgrega. A API usa o prefixo global /api/v1. Documentação interativa: http://localhost:3000/docs.",
+    "description": "Importe também o ambiente AgroAgrega Local e ajuste baseUrl com o prefixo /api/v1. Execute as pastas 01 a 10 em ordem na API de teste com seed. O cadastro gera um cliente fictício. O login preenche token e as próximas requisições reutilizam os IDs. Mantenha os cookies habilitados. As demais pastas exigem configuração própria. Consulte o Swagger em /docs.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{token}}", "type": "string"}]},
+  "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+    "if (pm.response.code < 300) {",
+    "  const data = pm.response.json().data;",
+    "  if (data?.accessToken) pm.environment.set('token', data.accessToken);",
+    "}"
+  ]}}],
   "item": [
-    {
-      "name": "Health",
-      "item": [
-        {
-          "name": "Verificar disponibilidade da API",
-          "request": {
-            "method": "GET",
-            "header": [
-              { "key": "Accept", "value": "application/json" }
-            ],
-            "url": "{{baseUrl}}/health",
-            "description": "Consulta o endpoint GET /api/v1/health sem alterar dados."
-          },
-          "response": []
-        }
-      ]
-    }
-  ],
-  "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:3000/api/v1",
-      "type": "string"
-    }
+    {"name": "01 • Autenticação", "item": [
+      {"name": "Verificar disponibilidade", "request": {"method": "GET", "url": "{{baseUrl}}/health", "auth": {"type": "noauth"}}},
+      {"name": "Cadastrar cliente de teste",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/register", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"name\": \"Cliente Teste\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}"},
+         "description": "Gera um novo cliente fictício a cada envio e substitui email e password no ambiente selecionado."},
+       "event": [{"listen": "prerequest", "script": {"type": "text/javascript", "exec": [
+         "pm.environment.set('email', pm.variables.replaceIn('cliente-{{$guid}}@example.com'));",
+         "pm.environment.set('password', pm.variables.replaceIn('Aa1!{{$guid}}'));",
+         "['token','productId','addressId','orderId'].forEach(key => pm.environment.unset(key));"
+       ]}}]},
+      {"name": "Entrar",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/login", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}"},
+         "description": "Salva data.accessToken em token. O Postman conserva o cookie HttpOnly agro_refresh."}},
+      {"name": "Renovar sessão",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/refresh", "auth": {"type": "noauth"},
+         "description": "Requer o cookie agro_refresh do login. Substitui o token atual."}},
+      {"name": "Consultar minha conta", "request": {"method": "GET", "url": "{{baseUrl}}/auth/me"}}
+    ]},
+    {"name": "02 • Produtos", "item": [
+      {"name": "Listar produtos e selecionar o primeiro disponível",
+       "request": {"method": "GET", "url": "{{baseUrl}}/products?page=1&limit=12&sort=relevant", "auth": {"type": "noauth"},
+         "description": "Filtros opcionais incluem search, category, brand, minPriceCents e maxPriceCents."},
+       "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+         "if (pm.response.code < 300) {",
+         "  const id = pm.response.json().data.items.find(item => item.stock > 0)?.id;",
+         "  pm.environment.set('productId', id || '');",
+         "}"
+       ]}}]},
+      {"name": "Consultar produto",
+       "request": {"method": "GET", "url": "{{baseUrl}}/products/{{productId}}", "auth": {"type": "noauth"}}}
+    ]},
+    {"name": "03 • Carrinho", "item": [
+      {"name": "Mesclar carrinho visitante",
+       "request": {"method": "POST", "url": "{{baseUrl}}/cart/merge",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ]\n}"},
+         "description": "Soma os itens de visitante ao carrinho do usuário autenticado."}},
+      {"name": "Substituir carrinho",
+       "request": {"method": "PUT", "url": "{{baseUrl}}/cart",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ]\n}"},
+         "description": "Para esvaziar, envie items como uma lista vazia."}},
+      {"name": "Ver meu carrinho", "request": {"method": "GET", "url": "{{baseUrl}}/cart"}}
+    ]},
+    {"name": "04 • Cupons", "item": [
+      {"name": "Validar desconto no carrinho",
+       "request": {"method": "POST", "url": "{{baseUrl}}/coupons/validate",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"code\": \"{{couponCode}}\"\n}"}}}
+    ]},
+    {"name": "05 • Favoritos", "item": [
+      {"name": "Favoritar produto", "request": {"method": "POST", "url": "{{baseUrl}}/users/me/favorites/{{productId}}"}},
+      {"name": "Consultar favoritos", "request": {"method": "GET", "url": "{{baseUrl}}/users/me/favorites"}},
+      {"name": "Remover dos favoritos", "request": {"method": "DELETE", "url": "{{baseUrl}}/users/me/favorites/{{productId}}"}}
+    ]},
+    {"name": "06 • Endereços", "item": [
+      {"name": "Cadastrar endereço",
+       "request": {"method": "POST", "url": "{{baseUrl}}/users/me/addresses",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"fullName\": \"Cliente Teste\",\n  \"cep\": \"01310100\",\n  \"address\": \"Avenida Paulista\",\n  \"number\": \"1000\",\n  \"neighborhood\": \"Bela Vista\",\n  \"city\": \"São Paulo\",\n  \"state\": \"SP\"\n}"}},
+       "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+         "if (pm.response.code < 300) {",
+         "  const id = pm.response.json().data.id;",
+         "  pm.environment.set('addressId', id || '');",
+         "}"
+       ]}}]},
+      {"name": "Listar endereços", "request": {"method": "GET", "url": "{{baseUrl}}/users/me/addresses"}},
+      {"name": "Alterar complemento",
+       "request": {"method": "PATCH", "url": "{{baseUrl}}/users/me/addresses/{{addressId}}",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"complement\": \"Sala 1\"\n}"}}},
+      {"name": "Excluir endereço de teste", "request": {"method": "DELETE", "url": "{{baseUrl}}/users/me/addresses/{{addressId}}"}}
+    ]},
+    {"name": "07 • Pedidos", "item": [
+      {"name": "Cotar frete",
+       "request": {"method": "POST", "url": "{{baseUrl}}/orders/shipping-quote", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"productId\": \"{{productId}}\",\n  \"quantity\": 1,\n  \"destinationCep\": \"01310100\"\n}"}}},
+      {"name": "Criar pedido com Pix demo",
+       "request": {"method": "POST", "url": "{{baseUrl}}/orders",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"items\": [\n    {\n      \"productId\": \"{{productId}}\",\n      \"quantity\": 1\n    }\n  ],\n  \"shippingAddress\": {\n    \"fullName\": \"Cliente Teste\",\n    \"cep\": \"01310100\",\n    \"address\": \"Avenida Paulista\",\n    \"number\": \"1000\",\n    \"neighborhood\": \"Bela Vista\",\n    \"city\": \"São Paulo\",\n    \"state\": \"SP\"\n  },\n  \"shippingOption\": \"economic\",\n  \"paymentMethod\": \"PIX\"\n}"},
+         "description": "O Pix demo fica PENDING. Para testar a preferência em sandbox, troque paymentMethod por MERCADO_PAGO e use a pasta de pagamento antes de cancelar."},
+       "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+         "if (pm.response.code < 300) {",
+         "  const id = pm.response.json().data._id;",
+         "  pm.environment.set('orderId', id || '');",
+         "}"
+       ]}}]},
+      {"name": "Listar meus pedidos", "request": {"method": "GET", "url": "{{baseUrl}}/orders"}},
+      {"name": "Consultar meu pedido", "request": {"method": "GET", "url": "{{baseUrl}}/orders/{{orderId}}"}},
+      {"name": "Cancelar pedido pendente e devolver estoque",
+       "request": {"method": "POST", "url": "{{baseUrl}}/orders/{{orderId}}/cancel"}}
+    ]},
+    {"name": "08 • Perfil", "item": [
+      {"name": "Atualizar preferências",
+       "request": {"method": "PATCH", "url": "{{baseUrl}}/users/me",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"notificationPreferences\": {\n    \"ordersNotification\": true,\n    \"promotionsNotification\": false\n  }\n}"}}},
+      {"name": "Ativar Agro+", "request": {"method": "POST", "url": "{{baseUrl}}/users/me/agro-plus"}}
+    ]},
+    {"name": "09 • Perguntas e avaliações", "item": [
+      {"name": "Enviar pergunta",
+       "request": {"method": "POST", "url": "{{baseUrl}}/products/{{productId}}/questions",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"text\": \"O produto acompanha manual em português?\"\n}"}}},
+      {"name": "Listar perguntas",
+       "request": {"method": "GET", "url": "{{baseUrl}}/products/{{productId}}/questions?page=1&limit=10", "auth": {"type": "noauth"}}},
+      {"name": "Avaliar produto",
+       "request": {"method": "POST", "url": "{{baseUrl}}/products/{{productId}}/reviews",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"stars\": 5,\n  \"text\": \"Avaliação do cliente de teste.\"\n}"}}},
+      {"name": "Listar avaliações",
+       "request": {"method": "GET", "url": "{{baseUrl}}/products/{{productId}}/reviews?page=1&limit=10", "auth": {"type": "noauth"}}}
+    ]},
+    {"name": "10 • Encerrar sessão", "item": [
+      {"name": "Sair",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/logout", "auth": {"type": "noauth"},
+         "description": "Envia o cookie agro_refresh e limpa o token local."},
+       "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+         "if (pm.response.code === 200) pm.environment.unset('token');"
+       ]}}]}
+    ]},
+    {"name": "Pagamento • sandbox", "item": [
+      {"name": "Criar preferência Mercado Pago",
+       "request": {"method": "POST", "url": "{{baseUrl}}/payments/{{orderId}}",
+         "description": "Entre novamente. Requer credenciais de sandbox no servidor e pedido pendente do cliente, sem preferência anterior."}},
+      {"name": "Receber notificação assinada",
+       "request": {"method": "POST", "url": "{{baseUrl}}/payments/webhook?data.id={{paymentId}}", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "x-signature", "value": "{{webhookSignature}}"}, {"key": "x-request-id", "value": "{{requestId}}"}],
+         "body": {"mode": "raw", "raw": "{\n  \"type\": \"payment\",\n  \"data\": {\n    \"id\": \"{{paymentId}}\"\n  }\n}"},
+         "description": "Use uma notificação válida do sandbox. A assinatura depende do ID do pagamento, do ID de requisição e do horário. Nunca inclua o segredo no Postman."}}
+    ]},
+    {"name": "Administração • somente com adminToken de teste", "item": [
+      {"name": "Cadastrar produto de teste",
+       "request": {"method": "POST", "url": "{{baseUrl}}/products", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{adminToken}}", "type": "string"}]},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"title\": \"Enxada de teste\",\n  \"description\": \"Produto fictício para teste de catálogo.\",\n  \"category\": \"Ferramentas\",\n  \"stock\": 5,\n  \"originCep\": \"01310100\",\n  \"priceCents\": 2500\n}"}},
+       "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": [
+         "if (pm.response.code < 300) {",
+         "  const id = pm.response.json().data.id;",
+         "  pm.environment.set('adminProductId', id || '');",
+         "}"
+       ]}}]},
+      {"name": "Atualizar produto de teste",
+       "request": {"method": "PATCH", "url": "{{baseUrl}}/products/{{adminProductId}}", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{adminToken}}", "type": "string"}]},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"stock\": 8\n}"}}},
+      {"name": "Desativar produto de teste",
+       "request": {"method": "DELETE", "url": "{{baseUrl}}/products/{{adminProductId}}", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{adminToken}}", "type": "string"}]}}},
+      {"name": "Consultar pedidos pendentes",
+       "request": {"method": "GET", "url": "{{baseUrl}}/admin/orders?status=PENDING&page=1&limit=20", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{adminToken}}", "type": "string"}]}}},
+      {"name": "Atualizar status do pedido",
+       "request": {"method": "PATCH", "url": "{{baseUrl}}/admin/orders/{{adminOrderId}}/status", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{adminToken}}", "type": "string"}]},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"status\": \"CONFIRMED\"\n}"},
+         "description": "Use somente um pedido PENDING descartável em adminOrderId. A alteração é persistente."}}
+    ]},
+    {"name": "Google e recuperação de senha", "item": [
+      {"name": "Entrar com Google",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/google", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"idToken\": \"{{googleIdToken}}\"\n}"},
+         "description": "Requer googleIdToken de teste e cliente Google configurado no servidor."}},
+      {"name": "Solicitar recuperação",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/forgot-password", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"email\": \"{{email}}\"\n}"}}},
+      {"name": "Redefinir senha",
+       "request": {"method": "POST", "url": "{{baseUrl}}/auth/reset-password", "auth": {"type": "noauth"},
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"password\": \"{{newPassword}}\"\n}"},
+         "description": "Use o código da recuperação e uma nova senha forte só da conta de teste."}}
+    ]},
+    {"name": "Assistente • requer Gemini", "item": [
+      {"name": "Consultar Tourino",
+       "request": {"method": "POST", "url": "{{baseUrl}}/assistant/chat",
+         "header": [{"key": "Content-Type", "value": "application/json"}],
+         "body": {"mode": "raw", "raw": "{\n  \"message\": \"Como acompanho meu pedido?\"\n}"},
+         "description": "Requer sessão de cliente e Gemini configurado no servidor."}}
+    ]}
   ]
 }
