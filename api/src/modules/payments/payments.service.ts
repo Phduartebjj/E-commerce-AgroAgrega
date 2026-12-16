@@ -40,7 +40,7 @@ export class PaymentsService {
     const siteUrl = this.configService.get('FRONTEND_PUBLIC_URL', { infer: true }) ?? frontendUrl;
     const siteBase = siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`;
     const backUrl = (result: string) => {
-      const url = new URL('/orders', siteBase);
+      const url = new URL('orders', siteBase);
       url.searchParams.set('payment', result);
       url.searchParams.set('orderId', orderId);
       return url.toString();
