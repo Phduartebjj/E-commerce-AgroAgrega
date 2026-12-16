@@ -12,8 +12,8 @@ import {
   PLATFORM_ID,
   signal,
 } from '@angular/core';
-import { productsItems } from '../../data/products';
-import { EMPTY, Observable, catchError, expand, map, of, reduce, throwError } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { EMPTY, Observable, catchError, expand, finalize, map, of, reduce, throwError } from 'rxjs';
 import { ProductCategory, ProductModel, ReviewModel } from '../../../models/product';
 import { environment } from '../../../../environments/environment';
 import type { ApiSuccessResponse } from '../../models/api-response.model';
@@ -150,22 +150,39 @@ export class ProductService {
   private readonly platformId = inject(PLATFORM_ID);
   private readonly http = inject(HttpClient, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
-  private readonly baseProducts = signal<ProductModel[]>(productsItems);
+  private readonly baseProducts = signal<ProductModel[]>([]);
   private readonly catalogDate = signal(new Date());
   private refreshTimer?: ReturnType<typeof setTimeout>;
-  private readonly products = computed(() =>
-    applyDailyFlashOffers(this.baseProducts(), this.catalogDate()),
-  );
+  readonly catalogLoading = signal(!isPlatformBrowser(this.platformId));
+  readonly catalogError = signal('');
 
   constructor() {
-    if (isPlatformBrowser(this.platformId)) {
+    if (this.hasApiClient) {
+      this.loadProducts();
       this.scheduleNextDailyRefresh();
       this.destroyRef.onDestroy(() => clearTimeout(this.refreshTimer));
     }
   }
 
+  loadProducts(): void {
+    if (!this.hasApiClient || this.catalogLoading()) return;
+
+    this.catalogLoading.set(true);
+    this.catalogError.set('');
+    this.getCatalogApi().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.catalogLoading.set(false)),
+    ).subscribe({
+      next: (products) => this.baseProducts.set(products),
+      error: () => {
+        this.baseProducts.set([]);
+        this.catalogError.set(CATALOG_ERROR);
+      },
+    });
+  }
+
   getProducts() {
-    return this.products;
+    return this.baseProducts.asReadonly();
   }
 
   get hasApiClient(): boolean {
@@ -354,11 +371,11 @@ export class ProductService {
   }
 
   getDailyPopularProducts(count: number) {
-    return computed(() => selectDailyPopularProducts(this.products(), this.catalogDate(), count));
+    return computed(() => selectDailyPopularProducts(this.baseProducts(), this.catalogDate(), count));
   }
 
   getProductById(id: string): ProductModel | undefined {
-    return this.products().find((product) => product.id === id);
+    return this.baseProducts().find((product) => product.id === id);
   }
 
   getCatalogApi(): Observable<ProductModel[]> {
@@ -552,54 +569,10 @@ export class ProductService {
 
     this.refreshTimer = setTimeout(() => {
       this.catalogDate.set(new Date());
+      this.loadProducts();
       this.scheduleNextDailyRefresh();
     }, delay);
   }
-}
-
-export function applyDailyFlashOffers(
-  products: ProductModel[],
-  date: Date,
-  offerCount = 12,
-): ProductModel[] {
-  const normalizedProducts = products.map((product) => ({
-    ...product,
-    flashOffer: false,
-    flashOfferDiscount: undefined,
-    flashOfferDate: undefined,
-  }));
-  const eligibleProducts = normalizedProducts
-    .filter((product) => product.originalPrice === undefined)
-    .sort((first, second) => stableProductHash(first.id) - stableProductHash(second.id));
-
-  if (eligibleProducts.length === 0 || offerCount <= 0) {
-    return normalizedProducts;
-  }
-
-  const safeOfferCount = Math.min(Math.trunc(offerCount), eligibleProducts.length);
-  const dayNumber = Math.floor(
-    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000,
-  );
-  const startIndex = (dayNumber * safeOfferCount) % eligibleProducts.length;
-  const discountOptions = [12, 15, 18, 20, 22, 25, 28, 30];
-  const dailyOffers = new Map<string, ProductModel>();
-  const dateKey = formatDateKey(date);
-
-  for (let index = 0; index < safeOfferCount; index += 1) {
-    const product = eligibleProducts[(startIndex + index) % eligibleProducts.length];
-    const discount = discountOptions[(dayNumber + index) % discountOptions.length];
-
-    dailyOffers.set(product.id, {
-      ...product,
-      originalPrice: product.price,
-      price: Number((product.price * (1 - discount / 100)).toFixed(2)),
-      flashOffer: true,
-      flashOfferDiscount: discount,
-      flashOfferDate: dateKey,
-    });
-  }
-
-  return normalizedProducts.map((product) => dailyOffers.get(product.id) ?? product);
 }
 
 export function selectDailyPopularProducts(
@@ -631,22 +604,4 @@ export function selectDailyPopularProducts(
     { length: safeCount },
     (_, index) => popularPool[(startIndex + index) % popularPool.length],
   );
-}
-
-function stableProductHash(value: string): number {
-  let hash = 0;
-
-  for (let index = 0; index < value.length; index += 1) {
-    hash = (hash * 31 + value.charCodeAt(index)) | 0;
-  }
-
-  return Math.abs(hash);
-}
-
-function formatDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
 }

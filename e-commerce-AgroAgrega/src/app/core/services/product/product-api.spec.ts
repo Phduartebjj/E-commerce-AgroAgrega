@@ -55,6 +55,9 @@ describe('ProductService API', () => {
     });
     service = TestBed.inject(ProductService);
     httpTesting = TestBed.inject(HttpTestingController);
+    httpTesting.expectOne(req => req.url === `${environment.apiUrl}/products`).flush({
+      success: true, data: { items: [apiProduct], total: 1, page: 1, limit: 100 },
+    });
   });
 
   afterEach(() => {
@@ -288,7 +291,7 @@ describe('ProductService API', () => {
     expect(status).toBe(404);
   });
 
-  it('não requisita a API durante a pré-renderização', () => {
+  it('mantém o catálogo vazio durante a pré-renderização sem requisitar a API', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -300,6 +303,8 @@ describe('ProductService API', () => {
     service = TestBed.inject(ProductService);
     httpTesting = TestBed.inject(HttpTestingController);
 
+    expect(service.getProducts()()).toEqual([]);
+    expect(service.catalogError()).toBe('');
     httpTesting.expectNone(() => true);
   });
 });
