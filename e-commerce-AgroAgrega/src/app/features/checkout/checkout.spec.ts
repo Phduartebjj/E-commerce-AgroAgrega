@@ -35,7 +35,6 @@ const API_PRODUCT: ProductModel = {
   rating: 5,
   stock: 20,
 };
-
 const SHIPPING_OPTIONS: ShippingOption[] = [
   {
     id: 'economic',
@@ -101,7 +100,6 @@ describe('Checkout', () => {
   beforeEach(async () => {
     localStorage.clear();
     document.cookie = 'auth_token=; max-age=0; path=/';
-
     cartItems = signal<CartItemModel[]>([]);
     activeCoupon = signal<CouponModel | null>(null);
     authenticated = true;
@@ -118,7 +116,6 @@ describe('Checkout', () => {
     );
     const selectedCouponDiscount = computed(() => {
       const coupon = activeCoupon();
-
       return coupon
         ? (selectedSubtotal() * coupon.discountPercentage) / 100
         : 0;
@@ -172,7 +169,6 @@ describe('Checkout', () => {
           provide: PaymentApiService,
           useValue: {
             enabled: false,
-            createOrder: vi.fn(),
             createPreference: vi.fn(),
           },
         },
@@ -202,7 +198,6 @@ describe('Checkout', () => {
     cartItems.set([{ product: API_PRODUCT, quantity }]);
     fixture.detectChanges();
   }
-
   function prepareValidCheckout(): void {
     addApiProduct(2);
     component.checkoutForm.patchValue({
@@ -253,7 +248,6 @@ describe('Checkout', () => {
     component.selectPaymentMethod(OrderPaymentMethod.CreditCard);
     component.checkoutForm.controls.cardNumber.setValue('123');
     expect(component.checkoutForm.controls.cardNumber.invalid).toBe(true);
-
     component.selectPaymentMethod(OrderPaymentMethod.Pix);
     expect(component.checkoutForm.controls.cardNumber.disabled).toBe(true);
     expect(component.states).toContain('SP');
@@ -270,7 +264,6 @@ describe('Checkout', () => {
     expect(component.shippingOptions()).toHaveLength(2);
     expect(component.selectedShippingOption()?.id).toBe('economic');
     expect(component.shippingCost).toBe(12.9);
-
     component.selectPaymentMethod(OrderPaymentMethod.Pix);
     component.selectShippingOption('express');
     expect(component.selectedShippingOption()?.id).toBe('express');
@@ -286,7 +279,6 @@ describe('Checkout', () => {
     cartItems.set([{ product: localProduct, quantity: 1 }]);
     fixture.detectChanges();
     component.checkoutForm.controls.cep.setValue('01310100');
-
     expect(quoteCart).not.toHaveBeenCalled();
     expect(component.shippingOptions()).toHaveLength(0);
     expect(component.shippingError()).toContain('produto demonstrativo');
@@ -304,7 +296,6 @@ describe('Checkout', () => {
     expect(component.checkoutForm.valid).toBe(true);
     expect(component.selectedShippingOption()?.id).toBe('economic');
     component.finishOrder();
-
     expect(createApiOrder).toHaveBeenCalledOnce();
     expect(createApiOrder).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -344,7 +335,6 @@ describe('Checkout', () => {
       })),
     );
     component.finishOrder();
-
     expect(createApiOrder).toHaveBeenCalledOnce();
     expect(cartItems()).toHaveLength(1);
     expect(removeCoupon).not.toHaveBeenCalled();
@@ -374,7 +364,6 @@ describe('Checkout', () => {
       state: 'SP',
     });
     component.selectPaymentMethod(OrderPaymentMethod.Pix);
-
     component.shippingOptions.set([]);
     component.selectedShippingOptionId.set(null);
     component.finishOrder();

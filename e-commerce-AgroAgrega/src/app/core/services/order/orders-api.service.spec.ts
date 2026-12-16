@@ -234,6 +234,18 @@ describe('OrdersApiService', () => {
     expect(result?.shippingOption).toBe('express');
   });
 
+  it('cria e mapeia um pedido Mercado Pago', () => {
+    service.createOrder({
+      items: [{ productId: apiOrder.items[0].productId, quantity: 2 }],
+      shippingAddress: { id: 'saved-address-id', ...apiOrder.shippingAddress },
+      shippingOption: 'economic',
+      paymentMethod: OrderPaymentMethod.MercadoPago,
+    }).subscribe(order => expect(order.paymentMethod).toBe(OrderPaymentMethod.MercadoPago));
+    const request = http.expectOne(apiUrl);
+    expect(request.request.body.paymentMethod).toBe('MERCADO_PAGO');
+    request.flush({ success: true, data: { ...apiOrder, paymentMethod: 'MERCADO_PAGO' } });
+  });
+
   it('solicita cancelamento e devolve o pedido atualizado', () => {
     let result: { status: OrderStatus } | undefined;
 

@@ -19,7 +19,6 @@ import {
 import { OrdersApiService } from '@core/services/order/orders-api.service';
 import { ShippingService } from '@core/services/shipping/shipping.service';
 import { PaymentApiService } from '@core/services/payment-api.service';
-import type { ApiPaymentMethod } from '@core/services/payment-api.service';
 import { CepService } from '@core/services/cep/cep';
 import { OrderPaymentMethod } from '@models/order';
 import type { ShippingOption, ShippingOptionId } from '@models/shipping';
@@ -632,36 +631,26 @@ export class CheckoutComponent {
         return;
       }
 
-      const paymentMethodApi: ApiPaymentMethod = 'MERCADO_PAGO';
       const orderRequest = this.pendingPaymentOrderId
-        ? of({ _id: this.pendingPaymentOrderId })
-        : this.paymentApiService.createOrder({
+        ? of({ id: this.pendingPaymentOrderId })
+        : this.ordersApiService.createOrder({
             items: selectedItems.map(item => ({
               productId: item.product.id,
               quantity: item.quantity,
             })),
-            shippingAddress: {
-              fullName: address.fullName,
-              cep: address.cep,
-              address: address.address,
-              number: address.number,
-              neighborhood: address.neighborhood,
-              city: address.city,
-              state: address.state,
-              ...(address.complement ? { complement: address.complement } : {}),
-            },
+            shippingAddress: address,
             shippingOption: shippingOption.id,
             ...(couponCode ? { couponCode } : {}),
-            paymentMethod: paymentMethodApi,
+            paymentMethod,
           }).pipe(
             tap(order => {
-              this.pendingPaymentOrderId = order._id;
+              this.pendingPaymentOrderId = order.id;
             }),
           );
 
       this.submitting = true;
       orderRequest.pipe(
-        switchMap(order => this.paymentApiService.createPreference(order._id)),
+        switchMap(order => this.paymentApiService.createPreference(order.id)),
         takeUntilDestroyed(this.destroyRef),
         finalize(() => {
           this.submitting = false;
