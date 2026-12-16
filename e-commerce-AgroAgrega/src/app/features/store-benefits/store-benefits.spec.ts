@@ -1,3 +1,4 @@
+import { of, throwError } from 'rxjs';
 import { signal, WritableSignal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -20,6 +21,7 @@ describe('StoreBenefitsComponent', () => {
     applyCoupon = vi.fn((code: string) => {
       const coupon = component.coupons.find((item) => item.code === code) ?? null;
       appliedCoupon.set(coupon);
+      return coupon ? of(coupon) : throwError(() => new Error('Cupom inválido ou indisponível.'));
     });
 
     await TestBed.configureTestingModule({

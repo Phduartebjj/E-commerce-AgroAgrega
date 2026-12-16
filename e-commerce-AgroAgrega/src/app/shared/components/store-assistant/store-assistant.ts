@@ -435,15 +435,28 @@ export class StoreAssistant {
       });
       return;
     }
-    this.cart.applyCoupon(code);
-    if (previous !== this.currentCoupon()?.code) {
-      this.cartUndo = { type: 'coupon', code: previous, expectedState: this.cartFingerprint() };
-    }
-    this.append({
-      role: 'assistant',
-      text: `Cupom ${code} aplicado ao carrinho. O desconto aparece no resumo da compra.`,
-      replyOptions: [{ label: 'Desfazer', prompt: 'Desfazer última alteração' }],
-      link: { label: 'Ver carrinho', path: '/cart' },
+    this.cart.applyCoupon(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        if (previous !== this.currentCoupon()?.code) {
+          this.cartUndo = { type: 'coupon', code: previous, expectedState: this.cartFingerprint() };
+        }
+        this.append({
+          role: 'assistant',
+          text: `Cupom ${code} aplicado ao carrinho. O desconto aparece no resumo da compra.`,
+          replyOptions: [{ label: 'Desfazer', prompt: 'Desfazer última alteração' }],
+          link: { label: 'Ver carrinho', path: '/cart' },
+        });
+      },
+      error: (error: Error) => {
+        const needsLogin = !this.auth.isLoggedIn();
+        this.append({
+          role: 'assistant',
+          text: error.message,
+          ...(needsLogin
+            ? { link: { label: 'Entrar', path: '/login' } }
+            : { showCoupons: true }),
+        });
+      },
     });
   }
 
@@ -1139,8 +1152,11 @@ export class StoreAssistant {
         this.append({ role: 'assistant', text: 'O cupom anterior não está mais disponível. Mantive o cupom atual; você pode escolher outro entre os cupons de hoje.', showCoupons: true });
         return;
       }
-      if (previous.code) this.cart.applyCoupon(previous.code);
-      else this.cart.removeCoupon();
+      if (previous.code) {
+        this.cart.applyCoupon(previous.code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          error: (error: Error) => this.append({ role: 'assistant', text: error.message, showCoupons: true }),
+        });
+      } else this.cart.removeCoupon();
     } else if (previous.type === 'selection') {
       for (const item of previous.items) {
         const exists = this.cartItems().some(entry => entry.product.id === item.product.id);

@@ -13,7 +13,8 @@ import { isPlatformBrowser } from '@angular/common';
 import { ProductModel } from '../../../models/product';
 import { CouponService } from '../coupon/coupon.service';
 import { CouponModel } from '@models/coupon';
-import { Subject, EMPTY, map, catchError, concatMap } from 'rxjs';
+import { Subject, EMPTY, Observable, map, catchError, concatMap, tap, throwError } from 'rxjs';
+import { CouponApi } from '../coupon/coupon-api.service';
 import { TokenAuth } from '../auth/token.service';
 import { CartApi } from './cart-api.service';
 import { Auth } from '../auth/auth.service';
@@ -27,6 +28,7 @@ export class Cart {
   private cartItems = signal<CartItemModel[]>([]);
   private selectedProductIds = signal<string[] | null>(null);
   private readonly couponCatalog = inject(CouponService);
+  private readonly couponApi = inject(CouponApi);
   private readonly appliedCoupon = signal<CouponModel | null>(null);
   readonly coupon = computed(() => {
     const coupon = this.appliedCoupon();
@@ -210,8 +212,27 @@ export class Cart {
     }
   }
 
-  applyCoupon(couponCode: string): void {
-    this.appliedCoupon.set(this.couponCatalog.find(couponCode));
+  /** The API is the only source of truth: a coupon is applied only after it validates it. */
+  applyCoupon(couponCode: string): Observable<CouponModel> {
+    const code = couponCode.trim().toUpperCase();
+    if (!code) return throwError(() => new Error('Digite um código de cupom.'));
+    if (!this.auth.isLoggedIn()) {
+      return throwError(() => new Error('Entre na sua conta para usar cupons.'));
+    }
+
+    return this.couponApi.validate(code).pipe(
+      map(({ discountPercent }): CouponModel => {
+        // Daily codes (CODE-AAAAMMDD) only last until midnight in São Paulo.
+        const dated = /-\d{8}$/.test(code);
+        this.couponCatalog.refresh();
+        return {
+          code,
+          discountPercentage: discountPercent,
+          ...(dated ? { validOn: this.couponCatalog.day() } : {}),
+        };
+      }),
+      tap((coupon) => this.appliedCoupon.set(coupon)),
+    );
   }
 
   refreshCouponValidity(): void {

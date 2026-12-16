@@ -2,15 +2,39 @@ import { TestBed } from '@angular/core/testing';
 import { Cart } from './cart.service';
 import { ProductModel } from '../../../models/product';
 import { vi } from 'vitest';
+import { of, throwError } from 'rxjs';
+import { CouponApi } from '../coupon/coupon-api.service';
+import { Auth } from '../auth/auth.service';
+
+// The API validates coupons; this fake answers like POST /coupons/validate.
+const API_COUPONS: Record<string, number> = {
+  BEMVINDO10: 10,
+  'COLHEITA15-20261013': 15,
+  'COLHEITA15-20261014': 15,
+};
 
 // Verifica as operações do carrinho, seus totais, cupons e itens selecionados.
 describe('Cart', () => {
   let service: Cart;
 
+  let validate: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
-    TestBed.configureTestingModule({});
+    validate = vi.fn((code: string) =>
+      code in API_COUPONS
+        ? of({ code: code.replace(/-\d{8}$/, ''), discountPercent: API_COUPONS[code], discountCents: 0 })
+        : throwError(() => new Error('Cupom inválido ou indisponível.')),
+    );
+    TestBed.configureTestingModule({ providers: [{ provide: CouponApi, useValue: { validate } }] });
+    vi.spyOn(TestBed.inject(Auth), 'isLoggedIn').mockReturnValue(true);
     service = TestBed.inject(Cart);
   });
+
+  const apply = (code: string) => {
+    let error: Error | undefined;
+    service.applyCoupon(code).subscribe({ error: (e: Error) => (error = e) });
+    return error;
+  };
 
   it('should be created', () => {
     expect(service).toBeTruthy();
@@ -137,7 +161,7 @@ describe('Cart', () => {
   it('Deve aplicar um cupom de desconto', () => {
     const couponCode = 'BEMVINDO10';
     service.addCartItem(product1);
-    service.applyCoupon(couponCode);
+    apply(couponCode);
     expect(service.coupon()).toEqual({ code: couponCode, discountPercentage: 10 });
     expect(service.total()).toBe(9);
   });
@@ -145,7 +169,7 @@ describe('Cart', () => {
   it('Deve remover o cupom de desconto', () => {
     const couponCode = 'BEMVINDO10';
     service.addCartItem(product1);
-    service.applyCoupon(couponCode);
+    apply(couponCode);
     expect(service.coupon()).toEqual({ code: couponCode, discountPercentage: 10 });
     service.removeCoupon();
     expect(service.coupon()).toBeNull();
@@ -157,7 +181,7 @@ describe('Cart', () => {
     try {
       vi.setSystemTime(new Date('2026-10-14T02:59:58Z'));
       service.addCartItem(product1);
-      service.applyCoupon('COLHEITA15-20261013');
+      apply('COLHEITA15-20261013');
       expect(service.total()).toBe(8.5);
       expect(service.selectedTotal()).toBe(8.5);
       vi.advanceTimersByTime(2100);
@@ -166,12 +190,14 @@ describe('Cart', () => {
       expect(service.discountValue()).toBe(0);
       expect(service.total()).toBe(10);
       expect(service.selectedTotal()).toBe(10);
-      service.applyCoupon('COLHEITA15-20261013');
+      delete API_COUPONS['COLHEITA15-20261013'];
+      expect(apply('COLHEITA15-20261013')?.message).toBe('Cupom inválido ou indisponível.');
       expect(service.coupon()).toBeNull();
-      service.applyCoupon('COLHEITA15-20261014');
+      apply('COLHEITA15-20261014');
       expect(service.total()).toBe(8.5);
       expect(service.couponExpired()).toBe(false);
     } finally {
+      API_COUPONS['COLHEITA15-20261013'] = 15;
       TestBed.resetTestingModule();
       vi.useRealTimers();
     }
@@ -180,7 +206,7 @@ describe('Cart', () => {
     service.addCartItem(product1);
     service.addCartItem(product2);
     service.setProductSelected(product1.id, false);
-    service.applyCoupon('BEMVINDO10');
+    apply('BEMVINDO10');
 
     expect(service.selectedItemsCount()).toBe(1);
     expect(service.selectedSubtotal()).toBe(20);
@@ -205,15 +231,25 @@ describe('Cart', () => {
 
   it('Deve ignorar cupom inválido e calcular desconto', () => {
     service.addCartItem(product1, 3);
-    service.applyCoupon('cupom-inexistente');
+    expect(apply('cupom-inexistente')?.message).toBe('Cupom inválido ou indisponível.');
 
     expect(service.coupon()).toBeNull();
     expect(service.subtotal()).toBe(30);
     expect(service.discountValue()).toBe(0);
 
-    service.applyCoupon('bemvindo10');
+    apply('bemvindo10');
     expect(service.total()).toBe(27);
     expect(service.discountValue()).toBe(3);
+  });
+
+  it('valida o cupom na API e exige login', () => {
+    apply('bemvindo10');
+    expect(validate).toHaveBeenCalledWith('BEMVINDO10');
+
+    vi.spyOn(TestBed.inject(Auth), 'isLoggedIn').mockReturnValue(false);
+    service.removeCoupon();
+    expect(apply('BEMVINDO10')?.message).toBe('Entre na sua conta para usar cupons.');
+    expect(service.coupon()).toBeNull();
   });
 
   it('Deve preservar quantidade ao adicionar e não alterar produto ausente', () => {

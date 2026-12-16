@@ -232,19 +232,16 @@ describe('ProductDetails', () => {
     expect(component.openQuestionIndex).toBeNull();
   });
 
-  it('salva a pergunta neste navegador e a recupera ao voltar ao produto', () => {
-    const question = 'Como conservar a embalagem após aberta?';
+  it('não guarda perguntas no navegador quando o produto não vem da API', () => {
     navigateTo(referenceId);
-    component.questionText = `  ${question}  `;
+    const before = component.questions.length;
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    component.questionText = 'Como conservar a embalagem após aberta?';
     component.submitQuestion();
-    expect(component.questions[0].question).toBe(question);
-    expect(component.questionFeedback).toContain('neste navegador');
-    expect(component.questionText).toBe('');
-    expect(JSON.parse(localStorage.getItem(`agroagrega-product-questions:${referenceId}`)!)[0].question).toBe(question);
-    navigateTo(productId);
-    expect(component.questions.some((entry) => entry.question === question)).toBe(false);
-    navigateTo(referenceId);
-    expect(component.questions[0].question).toBe(question);
+    expect(component.questions).toHaveLength(before);
+    expect(component.questionFeedback).toBe('Não foi possível enviar sua pergunta para este produto.');
+    expect(setItem).not.toHaveBeenCalled();
+    setItem.mockRestore();
   });
 
   it('rejeita perguntas vazias ou acima do limite', () => {
@@ -254,18 +251,6 @@ describe('ProductDetails', () => {
     component.questionText = 'a'.repeat(301);
     component.submitQuestion();
     expect(component.questions).toHaveLength(before);
-  });
-
-  it('mantém a pergunta na sessão caso o armazenamento esteja indisponível', () => {
-    vi.stubGlobal('localStorage', {
-      getItem: vi.fn().mockReturnValue(null),
-      setItem: vi.fn(() => { throw new Error('Storage unavailable'); }),
-      removeItem: vi.fn(),
-    });
-    component.questionText = 'Como instalar?';
-    component.submitQuestion();
-    expect(component.questions[0].question).toBe('Como instalar?');
-    expect(component.questionFeedback).toContain('nesta sessão');
   });
 
   it('rejeita CEP incompleto sem consultar a rede', () => {
@@ -457,7 +442,7 @@ describe('ProductDetails', () => {
     expect(cart.addCartItem).not.toHaveBeenCalled();
   });
 
-  it('abre avaliações e aceita uma avaliação preenchida', () => {
+  it('abre avaliações e não grava avaliação local sem a API', () => {
     const service = TestBed.inject(ProductService);
     const saveReview = vi.spyOn(service, 'addReview').mockImplementation(() => {});
     button('Ler avaliações').click();
@@ -467,10 +452,9 @@ describe('ProductDetails', () => {
     component.selectRating(5);
     component.reviewText = 'Atendeu à necessidade da propriedade.';
     component.submitReview();
-    expect(saveReview).toHaveBeenCalledWith(productId, expect.objectContaining({ stars: 5, text: 'Atendeu à necessidade da propriedade.' }));
-    expect(component.displayReviewCount).toBe(previousCount + 1);
-    expect(component.reviewText).toBe('');
-    expect(component.selectedRating).toBe(0);
+    expect(saveReview).not.toHaveBeenCalled();
+    expect(component.displayReviewCount).toBe(previousCount);
+    expect(component.reviewFeedback).toBe('Não foi possível enviar sua avaliação para este produto.');
   });
 
   it('carrega avaliações e perguntas da API e atualiza a nota ao avaliar', () => {

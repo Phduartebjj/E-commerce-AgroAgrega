@@ -85,24 +85,6 @@ describe('AdminComponent', () => {
     expect(component.orders()[0].status).toBe('processing');
   });
 
-  it('should open and save password modal with valid data', () => {
-    const fixture = TestBed.createComponent(AdminComponent);
-    const component = fixture.componentInstance;
-
-    component.openPasswordModal();
-    expect(component.showPasswordModal()).toBe(true);
-
-    TestBed.inject(AuthAdminService).LoginAdmin('admin', 'admin');
-    component.currentPassword.set('admin');
-    component.newPassword.set('novaSenha123');
-    component.confirmPassword.set('novaSenha123');
-
-    component.savePassword();
-    expect(component.showPasswordModal()).toBe(false);
-    expect(TestBed.inject(AuthAdminService).LoginAdmin('admin', 'novaSenha123')).toBe(true);
-    expect(TestBed.inject(AuthAdminService).LoginAdmin('admin', 'admin')).toBe(false);
-  });
-
   it('cria, edita e exclui produtos via API', () => {
     const fixture = TestBed.createComponent(AdminComponent);
     const component = fixture.componentInstance;

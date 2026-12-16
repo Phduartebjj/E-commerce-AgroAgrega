@@ -137,12 +137,11 @@ export class CartComponent {
       return;
     }
 
-    this.cart.applyCoupon(normalizedCode);
-    this.couponFeedback.set(
-      this.cart.coupon()
-        ? `Cupom ${normalizedCode} aplicado com sucesso.`
-        : 'Cupom inválido ou indisponível.',
-    );
+    this.couponFeedback.set('Validando cupom...');
+    this.cart.applyCoupon(normalizedCode).subscribe({
+      next: () => this.couponFeedback.set(`Cupom ${normalizedCode} aplicado com sucesso.`),
+      error: (error: Error) => this.couponFeedback.set(error.message),
+    });
   }
 
   removeCoupon(): void {
