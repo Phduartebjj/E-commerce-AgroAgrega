@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { Logger } from '@nestjs/common';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OAuth2Client } from 'google-auth-library';
@@ -14,6 +13,7 @@ import type { JwtService } from '@nestjs/jwt';
 import type { Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
 import type { User } from '../users/schemas/user.schema.js';
+import type { EmailService } from '../email/email.service.js';
 import { AuthService } from './auth.service.js';
 
 const fakeUser = {
@@ -38,6 +38,10 @@ const makeService = () => {
     signAsync: vi.fn().mockResolvedValue('fake-token'),
   };
 
+  const emailService = {
+    sendPasswordReset: vi.fn().mockResolvedValue(undefined),
+  };
+
   const configService = {
     getOrThrow: vi.fn((key: string) => {
       if (key === 'GOOGLE_CLIENT_ID') {
@@ -59,6 +63,10 @@ const makeService = () => {
         return 'development';
       }
 
+      if (key === 'FRONTEND_PUBLIC_URL') {
+        return 'https://phduartebjj.github.io/E-commerce-AgroAgrega/';
+      }
+
       return undefined;
     }),
   };
@@ -67,9 +75,10 @@ const makeService = () => {
     userModel as unknown as Model<User>,
     jwtService as unknown as JwtService,
     configService as unknown as ConfigService,
+    emailService as unknown as EmailService,
   );
 
-  return { service, userModel, jwtService, configService };
+  return { service, userModel, jwtService, configService, emailService };
 };
 
 const mockFindOneWithPassword = (
@@ -605,7 +614,7 @@ describe('AuthService', () => {
 
   describe('forgotPassword', () => {
     it('retorna uma mensagem genérica quando o e-mail não está cadastrado', async () => {
-      const { service, userModel } = makeService();
+      const { service, userModel, emailService } = makeService();
 
       userModel.findOne.mockReturnValue({
         select: vi.fn().mockReturnValue({
@@ -623,10 +632,11 @@ describe('AuthService', () => {
       });
 
       expect(userModel.updateOne).not.toHaveBeenCalled();
+      expect(emailService.sendPasswordReset).not.toHaveBeenCalled();
     });
 
     it('gera token seguro, armazena somente o hash e define expiração de 15 minutos', async () => {
-      const { service, userModel } = makeService();
+      const { service, userModel, emailService } = makeService();
 
       const user = { _id: 'user-id-1' };
       const fixedNow = new Date('2026-12-12T18:00:00.000Z').getTime();
@@ -643,11 +653,15 @@ describe('AuthService', () => {
         exec: vi.fn().mockResolvedValue({ matchedCount: 1 }),
       });
 
-      const logSpy = vi
-        .spyOn(Logger.prototype, 'log')
-        .mockImplementation(() => undefined);
-
       await service.forgotPassword('teste@agro.com');
+
+      expect(emailService.sendPasswordReset).toHaveBeenCalledTimes(1);
+      const [sentEmail, link] = emailService.sendPasswordReset.mock.calls[0];
+
+      expect(sentEmail).toBe('teste@agro.com');
+      expect(new URL(link).pathname).toBe(
+        '/E-commerce-AgroAgrega/reset-password',
+      );
 
       expect(userModel.updateOne).toHaveBeenCalledTimes(1);
 
@@ -659,17 +673,7 @@ describe('AuthService', () => {
 
       expect(storedReset.tokenHash).toMatch(/^[a-f0-9]{64}$/);
 
-      const loggedMessage = logSpy.mock.calls
-        .map(([message]) => String(message))
-        .find((message) => message.includes('[EMAIL SIMULADO]'));
-
-      expect(loggedMessage).toBeDefined();
-
-      const link = loggedMessage!.match(/Link: (https?:\/\/\S+)/)?.[1];
-
-      expect(link).toBeDefined();
-
-      const token = new URL(link!).searchParams.get('token');
+      const token = new URL(link).searchParams.get('token');
 
       expect(token).toMatch(/^[a-f0-9]{64}$/);
 
@@ -682,6 +686,39 @@ describe('AuthService', () => {
       expect(storedReset.expiresAt).toEqual(
         new Date(fixedNow + 15 * 60 * 1000),
       );
+    });
+
+    it('invalida o token quando o envio do e-mail falha', async () => {
+      const { service, userModel, emailService } = makeService();
+
+      userModel.findOne.mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          exec: vi.fn().mockResolvedValue({ _id: 'user-id-1' }),
+        }),
+      });
+
+      userModel.updateOne.mockReturnValue({
+        exec: vi.fn().mockResolvedValue({ matchedCount: 1 }),
+      });
+
+      emailService.sendPasswordReset.mockRejectedValue(
+        new Error('Falha simulada no Resend'),
+      );
+
+      const result = await service.forgotPassword('teste@agro.com');
+
+      expect(result.message).toBe(
+        'Se o e-mail estiver cadastrado, você receberá instruções para redefinir sua senha.',
+      );
+      expect(userModel.updateOne).toHaveBeenCalledTimes(2);
+
+      const [cleanupFilter, cleanupUpdate] = userModel.updateOne.mock.calls[1];
+
+      expect(cleanupFilter).toEqual({
+        _id: 'user-id-1',
+        'passwordReset.tokenHash': expect.any(String),
+      });
+      expect(cleanupUpdate.$unset).toEqual({ passwordReset: 1 });
     });
   });
 

@@ -39,6 +39,7 @@
     "mercadopago": "^3.7.0",
     "mongoose": "^9.13.2",
     "reflect-metadata": "^0.2.2",
+    "resend": "^6.48.0",
     "rxjs": "^7.8.1",
     "zod": "^4.6.7"
   },
