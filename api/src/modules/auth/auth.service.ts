@@ -17,6 +17,7 @@ import type { JwtPayload } from '@common/interfaces/jwt-payload.interface.js';
 import { ConfigService } from '@nestjs/config';
 import { OAuth2Client } from 'google-auth-library';
 import { createHash, randomBytes } from 'node:crypto';
+import { EmailService } from '../email/email.service.js';
 
 const REFRESH_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -29,6 +30,7 @@ export class AuthService {
     private readonly userModel: Model<User>,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
   ) {}
 
   async loginWithGoogle(idToken: string) {
@@ -148,18 +150,35 @@ export class AuthService {
     const [frontendUrl] =
       this.configService.getOrThrow<string[]>('FRONTEND_URL');
 
-    const resetUrl = new URL('/reset-password', frontendUrl);
+    const siteUrl =
+      this.configService.get<string>('FRONTEND_PUBLIC_URL') ?? frontendUrl;
+    const siteBase = siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`;
+    const resetUrl = new URL('reset-password', siteBase);
 
-    resetUrl.searchParams.set('token', token);
+    resetUrl.hash = new URLSearchParams({ token }).toString();
 
-    if (this.configService.get<string>('NODE_ENV') !== 'production') {
-      this.logger.log(
-        `[EMAIL SIMULADO]\nDestinatário: ${email}\nLink: ${resetUrl.toString()}`,
-      );
-    } else {
-      this.logger.warn(
-        'Recuperação solicitada, mas o provedor de e-mail real ainda não está configurado.',
-      );
+    try {
+      await this.emailService.sendPasswordReset(email, resetUrl.toString());
+    } catch {
+      this.logger.error('Não foi possível enviar o e-mail de recuperação.');
+
+      try {
+        await this.userModel
+          .updateOne(
+            {
+              _id: user._id,
+              'passwordReset.tokenHash': tokenHash,
+            },
+            {
+              $unset: { passwordReset: 1 },
+            },
+          )
+          .exec();
+      } catch {
+        this.logger.error(
+          'Não foi possível invalidar o token após falha no envio.',
+        );
+      }
     }
 
     return response;

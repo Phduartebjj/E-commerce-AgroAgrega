@@ -50,6 +50,28 @@ describe('envSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('rejeita produção sem as configurações de e-mail', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      NODE_ENV: 'production',
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('aceita produção com as configurações de e-mail', () => {
+    const result = envSchema.safeParse({
+      ...validEnv,
+      NODE_ENV: 'production',
+      FRONTEND_PUBLIC_URL:
+        'https://phduartebjj.github.io/E-commerce-AgroAgrega/',
+      RESEND_API_KEY: 're_test_key',
+      EMAIL_FROM: 'no-reply@example.com',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
   it('aceita ambiente sem GOOGLE_CLIENT_ID', () => {
     const result = envSchema.safeParse(validEnv);
 
