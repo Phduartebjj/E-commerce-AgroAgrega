@@ -155,7 +155,7 @@ export class AuthService {
     const siteBase = siteUrl.endsWith('/') ? siteUrl : `${siteUrl}/`;
     const resetUrl = new URL('reset-password', siteBase);
 
-    resetUrl.searchParams.set('token', token);
+    resetUrl.hash = new URLSearchParams({ token }).toString();
 
     try {
       await this.emailService.sendPasswordReset(email, resetUrl.toString());

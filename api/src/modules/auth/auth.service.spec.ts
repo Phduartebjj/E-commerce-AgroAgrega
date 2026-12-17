@@ -673,7 +673,12 @@ describe('AuthService', () => {
 
       expect(storedReset.tokenHash).toMatch(/^[a-f0-9]{64}$/);
 
-      const token = new URL(link).searchParams.get('token');
+      const parsedUrl = new URL(link);
+
+      expect(parsedUrl.searchParams.has('token')).toBe(false);
+      expect(parsedUrl.hash.startsWith('#token=')).toBe(true);
+
+      const token = new URLSearchParams(parsedUrl.hash.slice(1)).get('token');
 
       expect(token).toMatch(/^[a-f0-9]{64}$/);
 

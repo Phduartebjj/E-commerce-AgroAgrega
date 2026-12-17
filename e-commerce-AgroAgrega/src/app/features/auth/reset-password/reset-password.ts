@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -23,6 +24,8 @@ export class ResetPassword {
   private readonly fb = inject(FormBuilder);
   private readonly authApi = inject(AuthApiService);
   private readonly route = inject(ActivatedRoute);
+  private readonly location = inject(Location);
+  private readonly resetToken = this.consumeTokenFromFragment();
 
   readonly showPassword = signal(false);
   readonly showPasswordConfirmation = signal(false);
@@ -111,7 +114,7 @@ export class ResetPassword {
       return;
     }
 
-    const token = this.getToken();
+    const token = this.resetToken;
 
     if (!/^[a-f0-9]{64}$/.test(token)) {
       this.resetError.set(
@@ -160,7 +163,15 @@ export class ResetPassword {
     this.resetError.set('');
   }
 
-  private getToken(): string {
-    return this.route.snapshot.queryParamMap.get('token') ?? '';
+  private consumeTokenFromFragment(): string {
+    const fragment = this.route.snapshot.fragment ?? '';
+    const params = new URLSearchParams(fragment);
+    const token = params.get('token') ?? '';
+
+    if (params.has('token')) {
+      this.location.replaceState(this.location.path(false));
+    }
+
+    return token;
   }
 }
